@@ -1,7 +1,18 @@
 {
-  "name": "malicious-package-scanner",
-  "version": "0.1.0",
+  "name": "@amittksharma/malicious-package-scanner",
+  "version": "1.0.0",
   "description": "Flags dependencies (direct or transitive, across npm/yarn/pnpm lockfiles) matching OSV.dev's known-malicious-package advisories.",
+  "keywords": [
+    "osv",
+    "malware",
+    "supply-chain",
+    "security",
+    "malicious-packages",
+    "npm",
+    "yarn",
+    "pnpm",
+    "lockfile"
+  ],
   "type": "module",
   "license": "MIT",
   "author": "Amitt K Sharma",

@@ -1,4 +1,9 @@
-# malicious-package-scanner
+# @amittksharma/malicious-package-scanner
+
+[![npm version](https://img.shields.io/npm/v/@amittksharma/malicious-package-scanner)](https://www.npmjs.com/package/@amittksharma/malicious-package-scanner)
+[![npm downloads](https://img.shields.io/npm/dm/@amittksharma/malicious-package-scanner)](https://www.npmjs.com/package/@amittksharma/malicious-package-scanner)
+[![license](https://img.shields.io/npm/l/@amittksharma/malicious-package-scanner)](./LICENSE)
+[![node](https://img.shields.io/node/v/@amittksharma/malicious-package-scanner)](https://www.npmjs.com/package/@amittksharma/malicious-package-scanner)
 
 Checks your project's dependencies against the [OSV.dev](https://osv.dev) database of **known-malicious packages** — the ones that were published to npm/yarn/pnpm registries specifically to steal credentials, mine crypto, or otherwise compromise whoever installs them.
 
@@ -15,7 +20,7 @@ No separate install step needed for the scanner engine — it comes with everyth
 Run it from the root of any project that has an npm, yarn, or pnpm lockfile:
 
 ```bash
-npx malicious-package-scanner
+npx @amittksharma/malicious-package-scanner
 ```
 
 That's it. It scans, prints a report, and tells you if anything was found.
@@ -23,8 +28,14 @@ That's it. It scans, prints a report, and tells you if anything was found.
 If you'd rather install it once and keep using it:
 
 ```bash
-npm install --save-dev malicious-package-scanner
+npm install --save-dev @amittksharma/malicious-package-scanner
 ```
+
+The package is scoped, but the command it installs is still the short `malicious-package-scanner`. Only `npx` needs the full scoped name; after an install, the examples below work as written.
+
+## Migrating from `malicious-package-scanner`
+
+The unscoped `malicious-package-scanner` package has moved here. Only the package name changed: replace `malicious-package-scanner` with `@amittksharma/malicious-package-scanner` in your install commands and `npx` calls. The command name, flags, and config file name (`malicious-package-scanner.config.json`) are unchanged.
 
 ## Everyday use
 
@@ -101,7 +112,7 @@ A minimal GitHub Actions step:
 
 ```yaml
 - name: Check for malicious dependencies
-  run: npx malicious-package-scanner --format json --output ./scan-report
+  run: npx @amittksharma/malicious-package-scanner --format json --output ./scan-report
 - name: Upload scan report
   if: always()
   uses: actions/upload-artifact@v4
