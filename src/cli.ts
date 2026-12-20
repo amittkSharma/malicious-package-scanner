@@ -2,15 +2,19 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { isPositiveNumber, loadConfig } from "./config.js";
+import { ScannerUnavailableError } from "./osv-binary.js";
 import {
   formatCoverage,
   renderHtml,
   renderJson,
   renderMarkdown,
+  renderText,
 } from "./reporters.js";
 import { runScan } from "./scan.js";
+import { TOOL_VERSION } from "./version.js";
 
 const FORMAT_EXTENSIONS = {
+  text: "txt",
   json: "json",
   markdown: "md",
   html: "html",
@@ -23,14 +27,21 @@ const USAGE = `Usage: malicious-package-scanner [options]
 Options:
   --root <dir>          Directory to scan (default: current directory)
   --config <path>       Config file path (default: <root>/malicious-package-scanner.config.json)
-  --format <list>       Comma-separated: json,markdown,html, or "all" (default: json)
+  --format <list>       Comma-separated: text,json,markdown,html, or "all" (default: text)
   --output <basePath>   Write "<basePath>.<ext>" per format instead of printing to stdout
   --offline             Never attempt a network refresh of the OSV database
   --no-overrides        Ignore the config's overrides (strict CI: report every finding)
   --cache-ttl-hours <n> Refresh the OSV database when older than n hours (default: 4)
   --max-db-age-hours <n>
                         Fail when the OSV database is older than n hours (default: 72)
+  -v, --version         Show the version
   -h, --help            Show this help
+
+Exit codes:
+  0  no known-malicious packages
+  1  known-malicious packages found
+  2  usage, config or scan error
+  3  osv-scanner binary unavailable
 `;
 
 type CliOptions = {
@@ -67,7 +78,7 @@ function requireHours(argv: string[], i: number, flag: string): number {
 
 function parseArgs(argv: string[]): CliOptions {
   let rootDir = process.cwd();
-  let formats: Format[] = ["json"];
+  let formats: Format[] = ["text"];
   let outputBasePath: string | undefined;
   let offline: boolean | undefined;
   let noOverrides = false;
@@ -81,6 +92,11 @@ function parseArgs(argv: string[]): CliOptions {
       case "-h":
       case "--help":
         process.stdout.write(USAGE);
+        process.exit(0);
+        break;
+      case "-v":
+      case "--version":
+        process.stdout.write(`${TOOL_VERSION}\n`);
         process.exit(0);
         break;
       case "--root":
@@ -144,6 +160,7 @@ const RENDERERS: Record<
   Format,
   (report: Awaited<ReturnType<typeof runScan>>) => string
 > = {
+  text: renderText,
   json: renderJson,
   markdown: renderMarkdown,
   html: renderHtml,
@@ -182,9 +199,12 @@ async function main(): Promise<void> {
     }
   }
 
-  process.stderr.write(
-    `${report.findings.length} known-malicious package(s) found, ${report.suppressed.length} suppressed by override (scanned ${formatCoverage(report)}).\n`,
-  );
+  // The text report already is this summary; repeat it only alongside other formats.
+  if (options.outputBasePath || !options.formats.includes("text")) {
+    process.stderr.write(
+      `${report.findings.length} known-malicious package(s) found, ${report.suppressed.length} suppressed by override (scanned ${formatCoverage(report)}).\n`,
+    );
+  }
   process.exitCode = report.findings.length > 0 ? 1 : 0;
 }
 
@@ -192,5 +212,5 @@ main().catch((error) => {
   process.stderr.write(
     `${error instanceof Error ? error.message : String(error)}\n`,
   );
-  process.exitCode = 2;
+  process.exitCode = error instanceof ScannerUnavailableError ? 3 : 2;
 });

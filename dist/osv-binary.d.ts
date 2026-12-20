@@ -1,3 +1,7 @@
+/** Distinct from other failures so the CLI can exit with its own code (3): the scan never ran,
+ * which callers may want to handle differently from a scan error. */
+export declare class ScannerUnavailableError extends Error {
+}
 /** Same path scripts/postinstall.cjs writes to — kept as a single literal in each file rather
  * than a shared import, since postinstall runs as a standalone CommonJS script outside the
  * compiled dist/ output (it must work before this package has ever been built). Exported so

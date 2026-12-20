@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { renderHtml, renderJson, renderMarkdown } from "../dist/reporters.js";
+import {
+  renderHtml,
+  renderJson,
+  renderMarkdown,
+  renderText,
+} from "../dist/reporters.js";
 
 const DIRECT_FINDING = {
   advisoryId: "MAL-2026-6486",
@@ -260,4 +265,58 @@ test("renderMarkdown: a finding no graph could place shows type unknown", () => 
     suppressed: [],
   });
   assert.match(md, /\| 1\.0\.2 \| unknown \|/);
+});
+
+test("renderText: clean scan says so and states what was scanned", () => {
+  const text = renderText(EMPTY_REPORT);
+  assert.match(text, /^Malicious package scan: example-repo@0\.1\.0\n/);
+  assert.match(
+    text,
+    /Scanned 1 package in 1 lockfile against the OSV advisory database from 2026-09-26T22:00:00\.000Z\./,
+  );
+  assert.match(text, /✔ No known-malicious packages found\./);
+  assert.equal(text.includes("What to do now"), false);
+});
+
+test("renderText: findings list package, advisory, reason, type, path and link, then remediation", () => {
+  const text = renderText({ ...REPORT, suppressed: [] });
+  assert.match(text, /✖ 2 known-malicious packages found/);
+  assert.match(text, /unsafe-malicious-package@1\.0\.2 {2}MAL-2026-6486/);
+  assert.match(text, /Malicious code in unsafe-malicious-package \(npm\)/);
+  assert.match(text, /type: transitive \(depth 3\) · workspace: packages\/api/);
+  assert.equal(text.includes("\n\n\n"), false);
+  assert.match(text, /path: a → b → /);
+  assert.match(text, /https:\/\/osv\.dev\/vulnerability\/MAL-2026-6486/);
+  assert.match(text, /What to do now:\n {2}1\. /);
+});
+
+test("renderText: suppressed findings are listed with their reason and expiry", () => {
+  const text = renderText({ ...REPORT, findings: [] });
+  assert.match(text, /✔ No known-malicious packages found\./);
+  assert.match(
+    text,
+    /1 suppressed by override:\n {2}accepted-risk-pkg@1\.0\.2 {2}MAL-2026-6486 {2}Reviewed, low risk \(expires 2026-12-31\)/,
+  );
+});
+
+test("renderText: control characters from package data can't reach the terminal", () => {
+  const text = renderText({
+    ...REPORT,
+    findings: [
+      { ...DIRECT_FINDING, reason: "evil\u001b[2J\u0007text\r\nmore" },
+    ],
+    suppressed: [],
+  });
+  const controlChars = [...text].filter(
+    (char) => char !== "\n" && /\p{Cc}/u.test(char),
+  );
+  assert.deepEqual(controlChars, []);
+  assert.match(text, /evil \[2J text more/);
+});
+
+test("renderMarkdown and renderHtml: remediation steps appear only when there are findings", () => {
+  assert.match(renderMarkdown(REPORT), /## What to do now\n\n1\. /);
+  assert.match(renderHtml(REPORT), /<h2>What to do now<\/h2>\s*<ol>/);
+  assert.equal(renderMarkdown(EMPTY_REPORT).includes("What to do now"), false);
+  assert.equal(renderHtml(EMPTY_REPORT).includes("What to do now"), false);
 });

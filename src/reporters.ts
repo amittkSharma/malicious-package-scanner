@@ -61,6 +61,67 @@ function formatPath(finding: MaliciousFinding): string {
     : "—";
 }
 
+/** A known-malicious package is a compromise to respond to, not a vulnerability to upgrade away
+ * from, so every human-readable report ends with the same response steps. */
+const REMEDIATION_STEPS = [
+  "Treat every machine and CI runner that installed this package as compromised: malicious packages usually run their payload during install.",
+  "From a clean machine, rotate every credential those machines could reach: npm, GitHub and cloud tokens, SSH keys, and secrets in environment variables or .env files.",
+  "Remove the package (or the dependency that pulls it in), regenerate the lockfile, and reinstall from scratch.",
+  "Tell your security team, and report the package to npm if it is still published: https://www.npmjs.com/support",
+];
+
+/** Replaces control characters (including ESC, which starts ANSI escape sequences) so text from
+ * a malicious package can't rewrite or hide terminal output. */
+function textSafe(value: string): string {
+  return value.replace(/\p{Cc}+/gu, " ");
+}
+
+/** Default CLI output: a short summary a person can act on, with the same facts as the other
+ * formats. */
+export function renderText(report: ScanReport): string {
+  const { findings, suppressed } = report;
+  const lines = [
+    `Malicious package scan: ${repositoryLabel(report)}`,
+    `Scanned ${formatCoverage(report)} against the OSV advisory database from ${report.coverage.databaseUpdatedAt}.`,
+    "",
+  ];
+  if (findings.length === 0) {
+    lines.push("✔ No known-malicious packages found.");
+  } else {
+    lines.push(
+      `✖ ${plural(findings.length, "known-malicious package")} found:`,
+    );
+    for (const finding of findings) {
+      lines.push(
+        "",
+        `  ${finding.dependency}@${finding.version}  ${finding.advisoryId}`,
+        `    ${finding.reason}`,
+        `    type: ${formatDependencyType(finding)} · workspace: ${finding.workspace}`,
+      );
+      if (finding.path?.length) {
+        lines.push(`    path: ${formatPath(finding)}`);
+      }
+      lines.push(`    ${finding.advisoryUrl}`);
+    }
+  }
+  if (suppressed.length > 0) {
+    lines.push("", `${suppressed.length} suppressed by override:`);
+    for (const { finding, override } of suppressed) {
+      lines.push(
+        `  ${finding.dependency}@${finding.version}  ${finding.advisoryId}  ${override.reason} (expires ${override.expiresAt})`,
+      );
+    }
+  }
+  if (findings.length > 0) {
+    lines.push(
+      "",
+      "What to do now:",
+      ...REMEDIATION_STEPS.map((step, i) => `  ${i + 1}. ${step}`),
+    );
+  }
+  return lines.map(textSafe).join("\n");
+}
+
 /** Every cell value can come from untrusted data (advisory text, a malicious package's own
  * manifest, override config). Backslash-escape the characters that would end the cell or start
  * a link, image, HTML tag or emphasis, and flatten newlines, so a value always renders as
@@ -170,6 +231,15 @@ export function renderMarkdown(report: ScanReport): string {
     }
   } else {
     lines.push(...findingsTableLines(report.findings));
+  }
+
+  if (report.findings.length > 0) {
+    lines.push(
+      "## What to do now",
+      "",
+      ...REMEDIATION_STEPS.map((step, i) => `${i + 1}. ${step}`),
+      "",
+    );
   }
 
   lines.push(`## Suppressed (${report.suppressed.length})`, "");
@@ -294,6 +364,12 @@ const CLEAN_SCAN_STYLES = `
     .clean-scan { display: flex; align-items: center; gap: 0.7rem; border: 1px solid #b7e4c7; background: #e9f7ef; color: #1e7b3e; border-radius: 6px; padding: 1rem 1.2rem; font-size: 1.05rem; font-weight: 600; }
     .clean-scan .checkmark { display: inline-flex; align-items: center; justify-content: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: #2fa85a; color: #fff; font-size: 1rem; flex-shrink: 0; }`;
 
+function renderRemediation(): string {
+  const items = REMEDIATION_STEPS.map((step) => `<li>${escapeHtml(step)}</li>`);
+  return `<h2>What to do now</h2>
+  <ol>${items.join("")}</ol>`;
+}
+
 function renderCleanScanBanner(): string {
   return `<div class="clean-scan"><span class="checkmark">✓</span><span>No malicious packages found.</span></div>`;
 }
@@ -366,6 +442,7 @@ export function renderHtml(report: ScanReport): string {
       ? renderCleanScanBanner()
       : `<h2>Findings (${report.findings.length})</h2>
   ${findingsSection}
+  ${report.findings.length > 0 ? renderRemediation() : ""}
   <h2>Suppressed (${report.suppressed.length})</h2>
   ${suppressedSection}`
   }

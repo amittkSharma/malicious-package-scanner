@@ -7,6 +7,7 @@ import { parseNpmLockfileGraph } from "./parse-npm-lockfile.js";
 import { parsePnpmLockfileGraph } from "./parse-pnpm-lockfile.js";
 import { parseYarnLockfileGraph } from "./parse-yarn-lockfile.js";
 import { runOsvScan } from "./run-osv-scan.js";
+import { TOOL_VERSION } from "./version.js";
 const LOCKFILE_PACKAGE_MANAGERS = {
     "package-lock.json": "npm",
     "yarn.lock": "yarn",
@@ -122,6 +123,7 @@ export async function runScan(options) {
     ];
     return {
         generatedAt: new Date().toISOString(),
+        toolVersion: TOOL_VERSION,
         repository: resolveRepositoryName(options.rootDir),
         projectVersions: resolveProjectVersions(options.rootDir, referencedWorkspaces),
         coverage,

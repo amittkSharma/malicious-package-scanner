@@ -18,6 +18,7 @@ import type {
   ScannerConfig,
   ScanReport,
 } from "./types.js";
+import { TOOL_VERSION } from "./version.js";
 
 const LOCKFILE_PACKAGE_MANAGERS: Record<string, PackageManager> = {
   "package-lock.json": "npm",
@@ -190,6 +191,7 @@ export async function runScan(options: RunScanOptions): Promise<ScanReport> {
   ];
   return {
     generatedAt: new Date().toISOString(),
+    toolVersion: TOOL_VERSION,
     repository: resolveRepositoryName(options.rootDir),
     projectVersions: resolveProjectVersions(
       options.rootDir,

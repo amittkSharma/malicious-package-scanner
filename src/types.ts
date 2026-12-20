@@ -35,6 +35,8 @@ export type SuppressedFinding = {
 
 export type ScanReport = {
   generatedAt: string;
+  /** Version of this tool that produced the report. */
+  toolVersion: string;
   /** Scanned repo's name — from its root package.json "name" field, or the directory's own
    * name if that's missing. Lets a report be identified on its own, without needing the
    * --root path it was generated from. */
