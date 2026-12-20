@@ -354,3 +354,14 @@ test("every format explains an unknown dependency type, and only when there is o
     assert.doesNotMatch(render(REPORT), note, render.name);
   }
 });
+
+test("renderHtml: project section counts read naturally", () => {
+  const twoSuppressed = {
+    ...REPORT,
+    suppressed: [REPORT.suppressed[0], REPORT.suppressed[0]],
+  };
+  const html = renderHtml(twoSuppressed);
+  assert.match(html, /\(1 finding\)/);
+  assert.match(html, /\(2 suppressed\)/);
+  assert.doesNotMatch(html, /suppresseds/);
+});

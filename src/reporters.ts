@@ -1,81 +1,11 @@
-import type { MaliciousFinding, ScanReport } from "./types.js";
-
-/** Groups by workspace, root project (".") first, others alphabetical. Returns a single group
- * when there's only one workspace — a plain single-package repo's report renders exactly as
- * before, since "is this a monorepo" falls straight out of how many distinct workspaces the
- * findings actually touched rather than needing a separate detection step. */
-function groupByWorkspace<T>(
-  items: readonly T[],
-  workspaceOf: (item: T) => string,
-): Map<string, T[]> {
-  const groups = new Map<string, T[]>();
-  for (const item of items) {
-    const workspace = workspaceOf(item);
-    const group = groups.get(workspace);
-    if (group) {
-      group.push(item);
-    } else {
-      groups.set(workspace, [item]);
-    }
-  }
-  return new Map(
-    [...groups.entries()].sort(([a], [b]) =>
-      a === "." ? -1 : b === "." ? 1 : a.localeCompare(b),
-    ),
-  );
-}
-
-/** "packages/foo@1.2.3", or just "packages/foo" when that project has no readable version —
- * same "name@version" shape used for the top-level repository label so both read consistently. */
-function withVersion(label: string, version: string | undefined): string {
-  return version ? `${label}@${version}` : label;
-}
-
-function repositoryLabel(report: ScanReport): string {
-  return withVersion(report.repository, report.projectVersions["."]);
-}
-
-function projectLabel(workspace: string, report: ScanReport): string {
-  return withVersion(workspace, report.projectVersions[workspace]);
-}
-
-function formatDependencyType(finding: MaliciousFinding): string {
-  return finding.dependencyType === "transitive"
-    ? `transitive (depth ${finding.depth})`
-    : finding.dependencyType;
-}
-
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
-}
-
-/** Which osv-scanner ran and how far it can be trusted, e.g.
- * "osv-scanner 2.6.0 (pinned, SHA-256 verified)". */
-function formatScanner(report: ScanReport): string {
-  const { version, source } = report.osvScanner;
-  return source === "pinned"
-    ? `osv-scanner ${version} (pinned, SHA-256 verified)`
-    : `osv-scanner ${version} (from OSV_SCANNER_PATH, not hash-verified)`;
-}
-
-function scannerLine(report: ScanReport): string {
-  return `Scanner: ${formatScanner(report)}, malicious-package-scanner ${report.toolVersion}`;
-}
-
-/** "203 packages in 1 lockfile": what was actually checked, so a clean result can be told
- * apart from a scan that covered nothing. */
-export function formatCoverage(report: ScanReport): string {
-  return `${plural(report.coverage.packageCount, "package")} in ${plural(report.coverage.lockfiles.length, "lockfile")}`;
-}
-
-function formatPath(finding: MaliciousFinding): string {
-  return finding.path && finding.path.length > 0
-    ? finding.path.join(" → ")
-    : "—";
-}
+import type {
+  MaliciousFinding,
+  ScanReport,
+  SuppressedFinding,
+} from "./types.js";
 
 /** A known-malicious package is a compromise to respond to, not a vulnerability to upgrade away
- * from, so every human-readable report ends with the same response steps. */
+ * from, so every human-readable report with findings ends with the same response steps. */
 const REMEDIATION_STEPS = [
   "Treat every machine and CI runner that installed this package as compromised: malicious packages usually run their payload during install.",
   "From a clean machine, rotate every credential those machines could reach: npm, GitHub and cloud tokens, SSH keys, and secrets in environment variables or .env files.",
@@ -87,11 +17,151 @@ const REMEDIATION_STEPS = [
 const UNKNOWN_TYPE_NOTE =
   'Type "unknown": the scanner couldn\'t work out what pulls this package in from the lockfile, so no project or path is shown. The finding is still real: search the lockfile for the package name to see what depends on it.';
 
+// ---------------------------------------------------------------------------------------------
+// Shared formatting
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+function withVersion(label: string, version: string | undefined): string {
+  return version ? `${label}@${version}` : label;
+}
+
+function repositoryLabel(report: ScanReport): string {
+  return withVersion(report.repository, report.projectVersions["."]);
+}
+
+function formatDependencyType(finding: MaliciousFinding): string {
+  return finding.dependencyType === "transitive"
+    ? `transitive (depth ${finding.depth})`
+    : finding.dependencyType;
+}
+
+function formatPath(finding: MaliciousFinding): string {
+  return finding.path?.length ? finding.path.join(" → ") : "—";
+}
+
+/** "203 packages in 1 lockfile": what was actually checked, so a clean result can be told apart
+ * from a scan that covered nothing. */
+export function formatCoverage(report: ScanReport): string {
+  return `${plural(report.coverage.packageCount, "package")} in ${plural(report.coverage.lockfiles.length, "lockfile")}`;
+}
+
+/** Which osv-scanner ran and how far it can be trusted. */
+function scannerLine(report: ScanReport): string {
+  const { version, source } = report.osvScanner;
+  const scanner =
+    source === "pinned"
+      ? `osv-scanner ${version} (pinned, SHA-256 verified)`
+      : `osv-scanner ${version} (from OSV_SCANNER_PATH, not hash-verified)`;
+  return `Scanner: ${scanner}, malicious-package-scanner ${report.toolVersion}`;
+}
+
 function unknownTypeNotes(report: ScanReport): string[] {
   return report.findings.some((f) => f.dependencyType === "unknown")
     ? [UNKNOWN_TYPE_NOTE]
     : [];
 }
+
+function isHttpsUrl(value: string): boolean {
+  return URL.canParse(value) && new URL(value).protocol === "https:";
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tables, shared by the Markdown and HTML reports
+
+/** A table column. `url`, when given, makes the cell a link (only if it is https). */
+type Column<T> = {
+  header: string;
+  text: (item: T) => string;
+  url?: (item: T) => string;
+};
+
+const FINDING_COLUMNS: Column<MaliciousFinding>[] = [
+  { header: "Dependency", text: (f) => f.dependency },
+  { header: "Version", text: (f) => f.version },
+  { header: "Type", text: formatDependencyType },
+  { header: "Path", text: formatPath },
+  { header: "Workspace", text: (f) => f.workspace },
+  { header: "Advisory", text: (f) => f.advisoryId, url: (f) => f.advisoryUrl },
+  { header: "Reason", text: (f) => f.reason },
+];
+
+const SUPPRESSED_COLUMNS: Column<SuppressedFinding>[] = [
+  { header: "Dependency", text: (s) => s.finding.dependency },
+  { header: "Version", text: (s) => s.finding.version },
+  {
+    header: "Advisory",
+    text: (s) => s.finding.advisoryId,
+    url: (s) => s.finding.advisoryUrl,
+  },
+  { header: "Override Reason", text: (s) => s.override.reason },
+  { header: "Expires", text: (s) => s.override.expiresAt },
+];
+
+/** One table section of a report: findings or suppressed findings. */
+type Section<T> = {
+  title: string;
+  items: T[];
+  columns: Column<T>[];
+  emptyText: string;
+  workspaceOf: (item: T) => string;
+  countLabel: (count: number) => string;
+};
+
+function findingsSection(report: ScanReport): Section<MaliciousFinding> {
+  return {
+    title: `Findings (${report.findings.length})`,
+    items: report.findings,
+    columns: FINDING_COLUMNS,
+    emptyText: "No known-malicious packages found.",
+    workspaceOf: (f) => f.workspace,
+    countLabel: (count) => plural(count, "finding"),
+  };
+}
+
+function suppressedSection(report: ScanReport): Section<SuppressedFinding> {
+  return {
+    title: `Suppressed (${report.suppressed.length})`,
+    items: report.suppressed,
+    columns: SUPPRESSED_COLUMNS,
+    emptyText: "No suppressed findings.",
+    workspaceOf: (s) => s.finding.workspace,
+    countLabel: (count) => `${count} suppressed`,
+  };
+}
+
+/** A report whose findings and suppressions touch more than one project groups each section by
+ * project; otherwise it renders flat. */
+function isMultiProject(report: ScanReport): boolean {
+  const workspaces = new Set([
+    ...report.findings.map((f) => f.workspace),
+    ...report.suppressed.map((s) => s.finding.workspace),
+  ]);
+  return workspaces.size > 1;
+}
+
+/** Items per project label ("packages/api@2.3.0"), root project first, then alphabetical. */
+function groupByProject<T>(
+  report: ScanReport,
+  section: Section<T>,
+): [string, T[]][] {
+  const groups = new Map<string, T[]>();
+  for (const item of section.items) {
+    const workspace = section.workspaceOf(item);
+    groups.set(workspace, [...(groups.get(workspace) ?? []), item]);
+  }
+  return [...groups]
+    .sort(([a], [b]) => (a === "." ? -1 : b === "." ? 1 : a.localeCompare(b)))
+    .map(([workspace, items]) => [
+      withVersion(workspace, report.projectVersions[workspace]),
+      items,
+    ]);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Text
 
 /** Replaces control characters (including ESC, which starts ANSI escape sequences) so text from
  * a malicious package can't rewrite or hide terminal output. */
@@ -149,118 +219,78 @@ export function renderText(report: ScanReport): string {
   return lines.map(textSafe).join("\n");
 }
 
-/** Every cell value can come from untrusted data (advisory text, a malicious package's own
- * manifest, override config). Backslash-escape the characters that would end the cell or start
- * a link, image, HTML tag or emphasis, and flatten newlines, so a value always renders as
- * literal text in its own cell. */
-function escapeMarkdownCell(value: string): string {
-  return value.replace(/[\\`*_[\]<>|!]/g, "\\$&").replace(/\r?\n/g, " ");
-}
+// ---------------------------------------------------------------------------------------------
+// JSON
 
-/** Same rule as renderLink: only an https: URL becomes a link. */
-function markdownLink(url: string, text: string): string {
-  const label = escapeMarkdownCell(text);
-  return isHttpsUrl(url) ? `[${label}](${url})` : label;
-}
-
-/** Cells must already be escaped — the advisory cell is the only one that is a link. */
-function markdownRow(cells: readonly string[]): string {
-  return `| ${cells.join(" | ")} |`;
-}
-
-/** JSON is the source of truth other tooling (CI gates, dashboards) consumes — render the
- * report as-is, no reshaping. */
+/** The report as-is: the stable, machine-readable format other tooling consumes. */
 export function renderJson(report: ScanReport): string {
   return JSON.stringify(report, null, 2);
 }
 
-function findingsTableLines(findings: MaliciousFinding[]): string[] {
-  if (findings.length === 0) {
-    return ["No known-malicious packages found.", ""];
-  }
-  const lines = [
-    "| Dependency | Version | Type | Path | Workspace | Advisory | Reason |",
-    "|---|---|---|---|---|---|---|",
-  ];
-  for (const finding of findings) {
-    lines.push(
-      markdownRow([
-        ...[
-          finding.dependency,
-          finding.version,
-          formatDependencyType(finding),
-          formatPath(finding),
-          finding.workspace,
-        ].map(escapeMarkdownCell),
-        markdownLink(finding.advisoryUrl, finding.advisoryId),
-        escapeMarkdownCell(finding.reason),
-      ]),
-    );
-  }
-  lines.push("");
-  return lines;
+// ---------------------------------------------------------------------------------------------
+// Markdown
+
+/** Every value can come from untrusted data (advisory text, a malicious package's own manifest,
+ * override config). Backslash-escape the characters that would end a table cell or start a link,
+ * image, HTML tag or emphasis, and flatten newlines, so a value always renders as literal text. */
+function escapeMarkdown(value: string): string {
+  return value.replace(/[\\`*_[\]<>|!]/g, "\\$&").replace(/\r?\n/g, " ");
 }
 
-function suppressedTableLines(suppressed: ScanReport["suppressed"]): string[] {
-  if (suppressed.length === 0) {
-    return ["No suppressed findings.", ""];
-  }
-  const lines = [
-    "| Dependency | Version | Advisory | Override Reason | Expires |",
-    "|---|---|---|---|---|",
+function markdownRow(cells: readonly string[]): string {
+  return `| ${cells.join(" | ")} |`;
+}
+
+function markdownTable<T>(columns: Column<T>[], items: T[]): string[] {
+  return [
+    markdownRow(columns.map((c) => c.header)),
+    `|${columns.map(() => "---").join("|")}|`,
+    ...items.map((item) =>
+      markdownRow(
+        columns.map((column) => {
+          const text = escapeMarkdown(column.text(item));
+          const url = column.url?.(item);
+          return url && isHttpsUrl(url) ? `[${text}](${url})` : text;
+        }),
+      ),
+    ),
+    "",
   ];
-  for (const { finding, override } of suppressed) {
-    lines.push(
-      markdownRow([
-        escapeMarkdownCell(finding.dependency),
-        escapeMarkdownCell(finding.version),
-        markdownLink(finding.advisoryUrl, finding.advisoryId),
-        escapeMarkdownCell(override.reason),
-        escapeMarkdownCell(override.expiresAt),
-      ]),
-    );
+}
+
+function markdownSection<T>(report: ScanReport, section: Section<T>): string[] {
+  const lines = [`## ${section.title}`, ""];
+  if (section.items.length === 0) {
+    return [...lines, section.emptyText, ""];
   }
-  lines.push("");
+  if (!isMultiProject(report)) {
+    return [...lines, ...markdownTable(section.columns, section.items)];
+  }
+  for (const [label, items] of groupByProject(report, section)) {
+    lines.push(`### Project: ${escapeMarkdown(label)}`, "");
+    lines.push(...markdownTable(section.columns, items));
+  }
   return lines;
 }
 
 export function renderMarkdown(report: ScanReport): string {
-  const lines: string[] = [];
-  lines.push(
+  const lines = [
     "# Malicious Package Scan Report",
     "",
-    `Repository: ${escapeMarkdownCell(repositoryLabel(report))}`,
+    `Repository: ${escapeMarkdown(repositoryLabel(report))}`,
     `Generated: ${report.generatedAt}`,
     `Scanned: ${formatCoverage(report)}`,
     `Advisory database: ${report.coverage.databaseUpdatedAt}`,
-    escapeMarkdownCell(scannerLine(report)),
+    escapeMarkdown(scannerLine(report)),
     "",
-  );
+  ];
 
   if (report.findings.length === 0 && report.suppressed.length === 0) {
     lines.push("## Scan Result", "", "✅ No malicious packages found.", "");
     return lines.join("\n");
   }
 
-  const workspaces = new Set([
-    ...report.findings.map((f) => f.workspace),
-    ...report.suppressed.map((s) => s.finding.workspace),
-  ]);
-
-  lines.push(`## Findings (${report.findings.length})`, "");
-  if (workspaces.size > 1) {
-    const groups = groupByWorkspace(report.findings, (f) => f.workspace);
-    if (groups.size === 0) {
-      lines.push("No known-malicious packages found.", "");
-    }
-    for (const [workspace, findings] of groups) {
-      lines.push(`### Project: ${projectLabel(workspace, report)}`, "");
-      lines.push(...findingsTableLines(findings));
-    }
-  } else {
-    lines.push(...findingsTableLines(report.findings));
-  }
-
+  lines.push(...markdownSection(report, findingsSection(report)));
   for (const note of unknownTypeNotes(report)) {
     lines.push(`> ${note}`, "");
   }
@@ -272,30 +302,15 @@ export function renderMarkdown(report: ScanReport): string {
       "",
     );
   }
-
-  lines.push(`## Suppressed (${report.suppressed.length})`, "");
-  if (workspaces.size > 1) {
-    const groups = groupByWorkspace(
-      report.suppressed,
-      (s) => s.finding.workspace,
-    );
-    if (groups.size === 0) {
-      lines.push("No suppressed findings.", "");
-    }
-    for (const [workspace, suppressed] of groups) {
-      lines.push(`### Project: ${projectLabel(workspace, report)}`, "");
-      lines.push(...suppressedTableLines(suppressed));
-    }
-  } else {
-    lines.push(...suppressedTableLines(report.suppressed));
-  }
-
+  lines.push(...markdownSection(report, suppressedSection(report)));
   return lines.join("\n");
 }
 
-/** Report contents (package names, advisory summaries) originate from a third-party feed
- * (OSV.dev) and config overrides, not from us — they're untrusted input as far as this HTML
- * output is concerned, so every value gets escaped before embedding. */
+// ---------------------------------------------------------------------------------------------
+// HTML
+
+/** Every value comes from untrusted data (OSV.dev, package manifests, config), so it is escaped
+ * before embedding. */
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -305,143 +320,74 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
-function renderFindingsTable(findings: MaliciousFinding[]): string {
-  if (findings.length === 0) {
-    return "<p>No known-malicious packages found.</p>";
-  }
-  const rows = findings
-    .map(
-      (finding) => `
-      <tr>
-        <td>${escapeHtml(finding.dependency)}</td>
-        <td>${escapeHtml(finding.version)}</td>
-        <td>${escapeHtml(formatDependencyType(finding))}</td>
-        <td>${escapeHtml(formatPath(finding))}</td>
-        <td>${escapeHtml(finding.workspace)}</td>
-        <td>${renderLink(finding.advisoryUrl, finding.advisoryId)}</td>
-        <td>${escapeHtml(finding.reason)}</td>
-      </tr>`,
-    )
-    .join("");
+function htmlTable<T>(columns: Column<T>[], items: T[]): string {
+  const header = columns.map((c) => `<th>${escapeHtml(c.header)}</th>`);
+  const rows = items.map((item) => {
+    const cells = columns.map((column) => {
+      const text = escapeHtml(column.text(item));
+      const url = column.url?.(item);
+      // Escaping alone doesn't make an href safe ("javascript:" survives it): only https links.
+      return url && isHttpsUrl(url)
+        ? `<td><a href="${escapeHtml(url)}">${text}</a></td>`
+        : `<td>${text}</td>`;
+    });
+    return `\n      <tr>${cells.join("")}</tr>`;
+  });
   return `
     <table>
-      <thead>
-        <tr>
-          <th>Dependency</th><th>Version</th><th>Type</th><th>Path</th>
-          <th>Workspace</th><th>Advisory</th><th>Reason</th>
-        </tr>
-      </thead>
-      <tbody>${rows}</tbody>
+      <thead><tr>${header.join("")}</tr></thead>
+      <tbody>${rows.join("")}</tbody>
     </table>`;
 }
 
-function isHttpsUrl(value: string): boolean {
-  try {
-    return new URL(value).protocol === "https:";
-  } catch {
-    return false;
+/** Projects are native <details> elements (collapsible without JavaScript), open by default so a
+ * monorepo report never hides a result behind a click. */
+function htmlSection<T>(report: ScanReport, section: Section<T>): string {
+  const heading = `<h2>${escapeHtml(section.title)}</h2>`;
+  if (section.items.length === 0) {
+    return `${heading}\n  <p>${escapeHtml(section.emptyText)}</p>`;
   }
-}
-
-/** Escaping alone doesn't make an href safe — a "javascript:" URL survives it. Every URL in a
- * report is treated as untrusted, so only https: ever becomes a link; anything else renders as
- * plain text. */
-function renderLink(url: string, text: string): string {
-  return isHttpsUrl(url)
-    ? `<a href="${escapeHtml(url)}">${escapeHtml(text)}</a>`
-    : escapeHtml(text);
-}
-
-function renderSuppressedTable(suppressed: ScanReport["suppressed"]): string {
-  if (suppressed.length === 0) {
-    return "<p>No suppressed findings.</p>";
+  if (!isMultiProject(report)) {
+    return `${heading}${htmlTable(section.columns, section.items)}`;
   }
-  const rows = suppressed
-    .map(
-      ({ finding, override }) => `
-      <tr>
-        <td>${escapeHtml(finding.dependency)}</td>
-        <td>${escapeHtml(finding.version)}</td>
-        <td>${renderLink(finding.advisoryUrl, finding.advisoryId)}</td>
-        <td>${escapeHtml(override.reason)}</td>
-        <td>${escapeHtml(override.expiresAt)}</td>
-      </tr>`,
-    )
-    .join("");
-  return `
-    <table>
-      <thead><tr><th>Dependency</th><th>Version</th><th>Advisory</th><th>Override Reason</th><th>Expires</th></tr></thead>
-      <tbody>${rows}</tbody>
-    </table>`;
-}
-
-/** Native <details>/<summary> — collapsible per-project sections with zero JS, and open by
- * default so a monorepo report never hides a result behind an extra click; the user only
- * collapses the projects they've already reviewed. */
-function renderProjectSection(
-  label: string,
-  count: number,
-  noun: "finding" | "suppressed",
-  tableHtml: string,
-): string {
-  return `
+  const projects = groupByProject(report, section).map(
+    ([label, items]) => `
     <details class="project" open>
-      <summary>${escapeHtml(label)} <span class="count">(${count} ${noun}${count === 1 ? "" : "s"})</span></summary>
-      ${tableHtml}
-    </details>`;
+      <summary>${escapeHtml(label)} <span class="count">(${section.countLabel(items.length)})</span></summary>
+      ${htmlTable(section.columns, items)}
+    </details>`,
+  );
+  return `${heading}${projects.join("")}`;
 }
 
-const CLEAN_SCAN_STYLES = `
-    .clean-scan { display: flex; align-items: center; gap: 0.7rem; border: 1px solid #b7e4c7; background: #e9f7ef; color: #1e7b3e; border-radius: 6px; padding: 1rem 1.2rem; font-size: 1.05rem; font-weight: 600; }
-    .clean-scan .checkmark { display: inline-flex; align-items: center; justify-content: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: #2fa85a; color: #fff; font-size: 1rem; flex-shrink: 0; }`;
-
-function renderRemediation(): string {
-  const items = REMEDIATION_STEPS.map((step) => `<li>${escapeHtml(step)}</li>`);
-  return `<h2>What to do now</h2>
-  <ol>${items.join("")}</ol>`;
-}
-
-function renderCleanScanBanner(): string {
-  return `<div class="clean-scan"><span class="checkmark">✓</span><span>No malicious packages found.</span></div>`;
+function htmlBody(report: ScanReport): string {
+  if (report.findings.length === 0 && report.suppressed.length === 0) {
+    return `<div class="clean-scan"><span class="checkmark">✓</span><span>No malicious packages found.</span></div>`;
+  }
+  const notes = unknownTypeNotes(report).map(
+    (note) => `<p>${escapeHtml(note)}</p>`,
+  );
+  const remediation =
+    report.findings.length > 0
+      ? `<h2>What to do now</h2>
+  <ol>${REMEDIATION_STEPS.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ol>`
+      : "";
+  return [
+    htmlSection(report, findingsSection(report)),
+    ...notes,
+    remediation,
+    htmlSection(report, suppressedSection(report)),
+  ].join("\n  ");
 }
 
 export function renderHtml(report: ScanReport): string {
-  const isCleanScan =
-    report.findings.length === 0 && report.suppressed.length === 0;
-
-  const workspaces = new Set([
-    ...report.findings.map((f) => f.workspace),
-    ...report.suppressed.map((s) => s.finding.workspace),
-  ]);
-
-  const findingsSection =
-    workspaces.size > 1
-      ? [...groupByWorkspace(report.findings, (f) => f.workspace)]
-          .map(([workspace, findings]) =>
-            renderProjectSection(
-              projectLabel(workspace, report),
-              findings.length,
-              "finding",
-              renderFindingsTable(findings),
-            ),
-          )
-          .join("")
-      : renderFindingsTable(report.findings);
-
-  const suppressedSection =
-    workspaces.size > 1
-      ? [...groupByWorkspace(report.suppressed, (s) => s.finding.workspace)]
-          .map(([workspace, suppressed]) =>
-            renderProjectSection(
-              projectLabel(workspace, report),
-              suppressed.length,
-              "suppressed",
-              renderSuppressedTable(suppressed),
-            ),
-          )
-          .join("")
-      : renderSuppressedTable(report.suppressed);
-
+  const meta = [
+    `Repository: ${repositoryLabel(report)}`,
+    `Generated: ${report.generatedAt}`,
+    `Scanned: ${formatCoverage(report)}`,
+    `Advisory database: ${report.coverage.databaseUpdatedAt}`,
+    scannerLine(report),
+  ];
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -462,24 +408,15 @@ export function renderHtml(report: ScanReport): string {
     details.project[open] summary::before { transform: rotate(90deg); }
     details.project summary:hover { color: #0366d6; }
     details.project .count { font-weight: 400; color: #666; }
-    details.project table { margin-bottom: 1rem; }${CLEAN_SCAN_STYLES}
+    details.project table { margin-bottom: 1rem; }
+    .clean-scan { display: flex; align-items: center; gap: 0.7rem; border: 1px solid #b7e4c7; background: #e9f7ef; color: #1e7b3e; border-radius: 6px; padding: 1rem 1.2rem; font-size: 1.05rem; font-weight: 600; }
+    .clean-scan .checkmark { display: inline-flex; align-items: center; justify-content: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: #2fa85a; color: #fff; font-size: 1rem; flex-shrink: 0; }
   </style>
 </head>
 <body>
   <h1>Malicious Package Scan Report</h1>
-  <p class="meta">Repository: ${escapeHtml(repositoryLabel(report))}<br>Generated: ${escapeHtml(report.generatedAt)}<br>Scanned: ${escapeHtml(formatCoverage(report))}<br>Advisory database: ${escapeHtml(report.coverage.databaseUpdatedAt)}<br>${escapeHtml(scannerLine(report))}</p>
-  ${
-    isCleanScan
-      ? renderCleanScanBanner()
-      : `<h2>Findings (${report.findings.length})</h2>
-  ${findingsSection}
-  ${unknownTypeNotes(report)
-    .map((note) => `<p>${escapeHtml(note)}</p>`)
-    .join("")}
-  ${report.findings.length > 0 ? renderRemediation() : ""}
-  <h2>Suppressed (${report.suppressed.length})</h2>
-  ${suppressedSection}`
-  }
+  <p class="meta">${meta.map(escapeHtml).join("<br>")}</p>
+  ${htmlBody(report)}
 </body>
 </html>
 `;
