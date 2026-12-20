@@ -1,21 +1,18 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { PackageManager, ScannerConfig } from "./types.js";
 
-const DEFAULT_CACHE_TTL_HOURS = 24;
+const DEFAULT_CACHE_TTL_HOURS = 4;
+const DEFAULT_MAX_DATABASE_AGE_HOURS = 72;
 const PACKAGE_MANAGERS: readonly PackageManager[] = ["npm", "yarn", "pnpm"];
-const CONFIG_KEYS = [
-  "packageManagers",
-  "overrides",
-  "cacheTtlHours",
-  "offline",
-];
+const HOURS_KEYS = ["cacheTtlHours", "maxDatabaseAgeHours"];
+const CONFIG_KEYS = ["packageManagers", "overrides", "offline", ...HOURS_KEYS];
 const OVERRIDE_KEYS = ["advisoryId", "reason", "expiresAt"];
 const MAX_OVERRIDE_DAYS = 180;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Opt-in config: a missing file just means defaults (all three package managers, no overrides,
- * 24h cache TTL, online). Callers can rely on every field always being populated, whether or not
- * a config file exists. */
+ * 4h cache TTL, 72h maximum database age, online). Callers can rely on every field always being
+ * populated, whether or not a config file exists. */
 export function loadConfig(
   configPath: string,
   now: Date = new Date(),
@@ -27,6 +24,8 @@ export function loadConfig(
     packageManagers: parsed.packageManagers ?? [...PACKAGE_MANAGERS],
     overrides: parsed.overrides ?? [],
     cacheTtlHours: parsed.cacheTtlHours ?? DEFAULT_CACHE_TTL_HOURS,
+    maxDatabaseAgeHours:
+      parsed.maxDatabaseAgeHours ?? DEFAULT_MAX_DATABASE_AGE_HOURS,
     offline: parsed.offline ?? false,
   };
 }
@@ -58,7 +57,7 @@ function findConfigProblem(config: unknown, now: Date): string | undefined {
   if (unknownKey) {
     return `unknown key "${unknownKey}"`;
   }
-  const { packageManagers, overrides, cacheTtlHours, offline } = config;
+  const { packageManagers, overrides, offline } = config;
   if (
     packageManagers !== undefined &&
     !(
@@ -69,15 +68,10 @@ function findConfigProblem(config: unknown, now: Date): string | undefined {
   ) {
     return `"packageManagers" must be a non-empty list of ${PACKAGE_MANAGERS.join(", ")}`;
   }
-  if (
-    cacheTtlHours !== undefined &&
-    !(
-      typeof cacheTtlHours === "number" &&
-      Number.isFinite(cacheTtlHours) &&
-      cacheTtlHours > 0
-    )
-  ) {
-    return `"cacheTtlHours" must be a positive number`;
+  for (const key of HOURS_KEYS) {
+    if (config[key] !== undefined && !isPositiveNumber(config[key])) {
+      return `"${key}" must be a positive number of hours`;
+    }
   }
   if (offline !== undefined && typeof offline !== "boolean") {
     return `"offline" must be true or false`;
@@ -132,6 +126,10 @@ function findUnknownKey(
   allowed: readonly string[],
 ): string | undefined {
   return Object.keys(value).find((key) => !allowed.includes(key));
+}
+
+export function isPositiveNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
 function isNonEmptyString(value: unknown): value is string {

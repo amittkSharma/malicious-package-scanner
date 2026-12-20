@@ -104,7 +104,8 @@ test("toFindings: dependency shared by two workspace projects fans out into one 
 const OFFLINE_CONFIG = {
   packageManagers: ["npm", "yarn", "pnpm"],
   overrides: [],
-  cacheTtlHours: 24,
+  cacheTtlHours: 4,
+  maxDatabaseAgeHours: 72,
   offline: true,
 };
 
@@ -131,10 +132,13 @@ test("runScan: report records which lockfiles were scanned and how many packages
   };
   await withFakeOsvScanner(output, async () => {
     const report = await runScan({ rootDir, config: OFFLINE_CONFIG });
-    assert.deepEqual(report.coverage, {
+    const { databaseUpdatedAt, ...counts } = report.coverage;
+    assert.deepEqual(counts, {
       packageCount: 2,
       lockfiles: [{ path: "package-lock.json", packageCount: 2 }],
     });
+    const ageMs = Date.now() - Date.parse(databaseUpdatedAt);
+    assert.ok(ageMs >= 0 && ageMs < 60_000, databaseUpdatedAt);
   });
 });
 
@@ -149,4 +153,32 @@ test("runScan: zero scanned packages fails instead of reporting a clean result",
       /0 packages/,
     );
   });
+});
+
+test("runScan: an advisory database older than maxDatabaseAgeHours fails the scan", async () => {
+  const rootDir = mkdtempSync(path.join(tmpdir(), "scan-root-"));
+  await withFakeOsvScanner(
+    maliciousOutput(rootDir),
+    async () => {
+      await assert.rejects(
+        runScan({ rootDir, config: OFFLINE_CONFIG }),
+        /advisory database is 100 hours old .* older than the 72-hour limit/,
+      );
+    },
+    { databaseAgeHours: 100 },
+  );
+});
+
+test("runScan: a missing advisory database fails the scan instead of passing unverified", async () => {
+  const rootDir = mkdtempSync(path.join(tmpdir(), "scan-root-"));
+  await withFakeOsvScanner(
+    maliciousOutput(rootDir),
+    async () => {
+      await assert.rejects(
+        runScan({ rootDir, config: OFFLINE_CONFIG }),
+        /No OSV advisory database found/,
+      );
+    },
+    { databaseAgeHours: null },
+  );
 });

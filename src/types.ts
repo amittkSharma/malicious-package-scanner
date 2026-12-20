@@ -59,6 +59,8 @@ export type ScannedLockfile = {
 
 export type ScanCoverage = {
   packageCount: number;
+  /** ISO timestamp of the OSV advisory database the packages were checked against. */
+  databaseUpdatedAt: string;
   lockfiles: ScannedLockfile[];
 };
 
@@ -108,6 +110,8 @@ export type ScannerConfig = {
   overrides?: MaliciousPackageOverride[];
   /** Hours before the local OSV database cache is considered stale and refreshed. */
   cacheTtlHours?: number;
+  /** Fail the scan when the advisory database is older than this (e.g. with offline). */
+  maxDatabaseAgeHours?: number;
   /** Never attempt a network refresh — scan against whatever is already cached (or the bundled
    * fallback snapshot, if the cache has never been populated). */
   offline?: boolean;

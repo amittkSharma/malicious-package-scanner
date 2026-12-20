@@ -1,4 +1,10 @@
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -18,18 +24,38 @@ export function fakeOsvScannerDir(osvOutput) {
   return binDir;
 }
 
-export function pathWith(binDir) {
-  return `${binDir}${path.delimiter}${process.env.PATH}`;
+/** Environment for a scan against the fake osv-scanner, with HOME pointed at a temp directory so
+ * the advisory-database cache never touches the real one. `databaseAgeHours` sets how old the
+ * cached database looks; null means there is no cached database at all. */
+export function fakeScannerEnv(osvOutput, { databaseAgeHours = 0 } = {}) {
+  const home = mkdtempSync(path.join(tmpdir(), "fake-home-"));
+  if (databaseAgeHours !== null) {
+    const dbDir = path.join(
+      home,
+      ".cache",
+      "malicious-package-scanner",
+      "osv-db",
+      "osv-scalibr",
+      "npm",
+    );
+    mkdirSync(dbDir, { recursive: true });
+    const dbFile = path.join(dbDir, "all.zip");
+    writeFileSync(dbFile, "");
+    const updatedAt = new Date(Date.now() - databaseAgeHours * 3_600_000);
+    utimesSync(dbFile, updatedAt, updatedAt);
+  }
+  const binDir = fakeOsvScannerDir(osvOutput);
+  return { PATH: `${binDir}${path.delimiter}${process.env.PATH}`, HOME: home };
 }
 
-/** Runs fn with the fake osv-scanner first on this process's PATH. */
-export async function withFakeOsvScanner(osvOutput, fn) {
-  const originalPath = process.env.PATH;
-  process.env.PATH = pathWith(fakeOsvScannerDir(osvOutput));
+/** Runs fn with fakeScannerEnv applied to this process. */
+export async function withFakeOsvScanner(osvOutput, fn, options) {
+  const original = { PATH: process.env.PATH, HOME: process.env.HOME };
+  Object.assign(process.env, fakeScannerEnv(osvOutput, options));
   try {
     return await fn();
   } finally {
-    process.env.PATH = originalPath;
+    Object.assign(process.env, original);
   }
 }
 

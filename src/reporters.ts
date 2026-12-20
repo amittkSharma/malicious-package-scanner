@@ -144,6 +144,7 @@ export function renderMarkdown(report: ScanReport): string {
     `Repository: ${escapeMarkdownCell(repositoryLabel(report))}`,
     `Generated: ${report.generatedAt}`,
     `Scanned: ${formatCoverage(report)}`,
+    `Advisory database: ${report.coverage.databaseUpdatedAt}`,
     "",
   );
 
@@ -359,7 +360,7 @@ export function renderHtml(report: ScanReport): string {
 </head>
 <body>
   <h1>Malicious Package Scan Report</h1>
-  <p class="meta">Repository: ${escapeHtml(repositoryLabel(report))}<br>Generated: ${escapeHtml(report.generatedAt)}<br>Scanned: ${escapeHtml(formatCoverage(report))}</p>
+  <p class="meta">Repository: ${escapeHtml(repositoryLabel(report))}<br>Generated: ${escapeHtml(report.generatedAt)}<br>Scanned: ${escapeHtml(formatCoverage(report))}<br>Advisory database: ${escapeHtml(report.coverage.databaseUpdatedAt)}</p>
   ${
     isCleanScan
       ? renderCleanScanBanner()

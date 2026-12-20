@@ -1,8 +1,17 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolveOsvScannerCommand } from "./osv-binary.js";
-import { isCacheStale, resolveCacheDir } from "./osv-cache.js";
+import {
+  databaseUpdatedAt,
+  isCacheStale,
+  resolveCacheDir,
+} from "./osv-cache.js";
 import { type OsvScanResult, parseOsvOutput } from "./parse-osv-output.js";
+
+export type RunOsvScanResult = OsvScanResult & {
+  /** When the advisory database used for this scan was last downloaded; undefined if missing. */
+  databaseUpdatedAt?: Date;
+};
 
 export type RunOsvScanOptions = {
   rootDir: string;
@@ -13,7 +22,7 @@ export type RunOsvScanOptions = {
 /** osv-scanner exits 1 when it finds vulnerabilities (that's the whole point — CI should fail),
  * and non-1/0 for actual execution errors. execFileSync throws on any non-zero exit, so both
  * cases arrive as a caught error; only exit 1 is "findings, not a failure." */
-export function runOsvScan(options: RunOsvScanOptions): OsvScanResult {
+export function runOsvScan(options: RunOsvScanOptions): RunOsvScanResult {
   if (!existsSync(options.rootDir)) {
     throw new Error(`Directory not found: ${options.rootDir}`);
   }
@@ -45,7 +54,10 @@ export function runOsvScan(options: RunOsvScanOptions): OsvScanResult {
     cacheDir,
     options.rootDir,
   );
-  return parseOsvOutput(stdout);
+  return {
+    ...parseOsvOutput(stdout),
+    databaseUpdatedAt: databaseUpdatedAt(cacheDir),
+  };
 }
 
 function runAllowingFindingsExit(

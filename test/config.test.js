@@ -12,7 +12,8 @@ test("loadConfig: missing file returns defaults", () => {
   assert.deepEqual(config, {
     packageManagers: ["npm", "yarn", "pnpm"],
     overrides: [],
-    cacheTtlHours: 24,
+    cacheTtlHours: 4,
+    maxDatabaseAgeHours: 72,
     offline: false,
   });
 });
@@ -48,6 +49,7 @@ test("loadConfig: a fully specified valid config loads unchanged", () => {
     packageManagers: ["npm"],
     overrides: [VALID_OVERRIDE],
     cacheTtlHours: 6,
+    maxDatabaseAgeHours: 24,
     offline: true,
   };
   assert.deepEqual(loadConfig(writeConfig(config)), config);
@@ -106,6 +108,11 @@ for (const [description, config, expectedError] of [
     /"packageManagers"/,
   ],
   ["a non-positive cacheTtlHours", { cacheTtlHours: -1 }, /"cacheTtlHours"/],
+  [
+    "a non-positive maxDatabaseAgeHours",
+    { maxDatabaseAgeHours: 0 },
+    /"maxDatabaseAgeHours"/,
+  ],
   ["a non-boolean offline", { offline: "yes" }, /"offline"/],
   ["a non-object config", [], /expected a JSON object/],
 ]) {

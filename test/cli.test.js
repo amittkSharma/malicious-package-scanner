@@ -4,18 +4,14 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import {
-  fakeOsvScannerDir,
-  maliciousOutput,
-  pathWith,
-} from "./helpers/fake-osv-scanner.js";
+import { fakeScannerEnv, maliciousOutput } from "./helpers/fake-osv-scanner.js";
 
 const CLI = path.join(import.meta.dirname, "..", "dist", "cli.js");
 
-function runCli(args, osvOutput) {
+function runCli(args, osvOutput, scannerOptions) {
   return spawnSync(process.execPath, [CLI, "--offline", ...args], {
     encoding: "utf8",
-    env: { ...process.env, PATH: pathWith(fakeOsvScannerDir(osvOutput)) },
+    env: { ...process.env, ...fakeScannerEnv(osvOutput, scannerOptions) },
   });
 }
 
@@ -60,3 +56,28 @@ test("cli: --no-overrides ignores the config's overrides", () => {
     /1 known-malicious package\(s\) found, 0 suppressed/,
   );
 });
+
+test("cli: --max-db-age-hours fails the scan when the advisory database is older", () => {
+  const rootDir = mkdtempSync(path.join(tmpdir(), "cli-root-"));
+  const result = runCli(
+    ["--root", rootDir, "--max-db-age-hours", "12"],
+    maliciousOutput(rootDir),
+    { databaseAgeHours: 13 },
+  );
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /advisory database is 13 hours old/);
+});
+
+for (const flag of ["--max-db-age-hours", "--cache-ttl-hours"]) {
+  for (const value of ["0", "-1", "Infinity", "abc"]) {
+    test(`cli: ${flag} ${value} is rejected`, () => {
+      const rootDir = mkdtempSync(path.join(tmpdir(), "cli-root-"));
+      const result = runCli(
+        ["--root", rootDir, flag, value],
+        maliciousOutput(rootDir),
+      );
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, new RegExp(`Invalid ${flag} value`));
+    });
+  }
+}

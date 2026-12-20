@@ -112,7 +112,7 @@ function suppressedTableLines(suppressed) {
 }
 export function renderMarkdown(report) {
     const lines = [];
-    lines.push("# Malicious Package Scan Report", "", `Repository: ${escapeMarkdownCell(repositoryLabel(report))}`, `Generated: ${report.generatedAt}`, `Scanned: ${formatCoverage(report)}`, "");
+    lines.push("# Malicious Package Scan Report", "", `Repository: ${escapeMarkdownCell(repositoryLabel(report))}`, `Generated: ${report.generatedAt}`, `Scanned: ${formatCoverage(report)}`, `Advisory database: ${report.coverage.databaseUpdatedAt}`, "");
     if (report.findings.length === 0 && report.suppressed.length === 0) {
         lines.push("## Scan Result", "", "✅ No malicious packages found.", "");
         return lines.join("\n");
@@ -282,7 +282,7 @@ export function renderHtml(report) {
 </head>
 <body>
   <h1>Malicious Package Scan Report</h1>
-  <p class="meta">Repository: ${escapeHtml(repositoryLabel(report))}<br>Generated: ${escapeHtml(report.generatedAt)}<br>Scanned: ${escapeHtml(formatCoverage(report))}</p>
+  <p class="meta">Repository: ${escapeHtml(repositoryLabel(report))}<br>Generated: ${escapeHtml(report.generatedAt)}<br>Scanned: ${escapeHtml(formatCoverage(report))}<br>Advisory database: ${escapeHtml(report.coverage.databaseUpdatedAt)}</p>
   ${isCleanScan
         ? renderCleanScanBanner()
         : `<h2>Findings (${report.findings.length})</h2>

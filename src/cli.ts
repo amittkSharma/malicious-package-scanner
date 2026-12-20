@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { loadConfig } from "./config.js";
+import { isPositiveNumber, loadConfig } from "./config.js";
 import {
   formatCoverage,
   renderHtml,
@@ -27,7 +27,9 @@ Options:
   --output <basePath>   Write "<basePath>.<ext>" per format instead of printing to stdout
   --offline             Never attempt a network refresh of the OSV database
   --no-overrides        Ignore the config's overrides (strict CI: report every finding)
-  --cache-ttl-hours <n> Override the configured cache TTL
+  --cache-ttl-hours <n> Refresh the OSV database when older than n hours (default: 4)
+  --max-db-age-hours <n>
+                        Fail when the OSV database is older than n hours (default: 72)
   -h, --help            Show this help
 `;
 
@@ -39,6 +41,7 @@ type CliOptions = {
   offline?: boolean;
   noOverrides: boolean;
   cacheTtlHours?: number;
+  maxDatabaseAgeHours?: number;
 };
 
 /** Every flag that takes a value shares this one failure mode — argv[++i] running off the end of
@@ -51,6 +54,17 @@ function requireValue(argv: string[], i: number, flag: string): string {
   return value;
 }
 
+function requireHours(argv: string[], i: number, flag: string): number {
+  const raw = requireValue(argv, i, flag);
+  const hours = Number(raw);
+  if (!isPositiveNumber(hours)) {
+    throw new Error(
+      `Invalid ${flag} value: "${raw}" must be a positive number of hours\n\n${USAGE}`,
+    );
+  }
+  return hours;
+}
+
 function parseArgs(argv: string[]): CliOptions {
   let rootDir = process.cwd();
   let formats: Format[] = ["json"];
@@ -58,6 +72,7 @@ function parseArgs(argv: string[]): CliOptions {
   let offline: boolean | undefined;
   let noOverrides = false;
   let cacheTtlHours: number | undefined;
+  let maxDatabaseAgeHours: number | undefined;
   let configPath: string | undefined;
 
   for (let i = 0; i < argv.length; i++) {
@@ -86,16 +101,12 @@ function parseArgs(argv: string[]): CliOptions {
       case "--no-overrides":
         noOverrides = true;
         break;
-      case "--cache-ttl-hours": {
-        const raw = requireValue(argv, ++i, arg);
-        cacheTtlHours = Number(raw);
-        if (Number.isNaN(cacheTtlHours)) {
-          throw new Error(
-            `Invalid --cache-ttl-hours value: "${raw}" is not a number\n\n${USAGE}`,
-          );
-        }
+      case "--cache-ttl-hours":
+        cacheTtlHours = requireHours(argv, ++i, arg);
         break;
-      }
+      case "--max-db-age-hours":
+        maxDatabaseAgeHours = requireHours(argv, ++i, arg);
+        break;
       default:
         throw new Error(`Unknown option: ${arg}\n\n${USAGE}`);
     }
@@ -110,6 +121,7 @@ function parseArgs(argv: string[]): CliOptions {
     offline,
     noOverrides,
     cacheTtlHours,
+    maxDatabaseAgeHours,
   };
 }
 
@@ -152,6 +164,8 @@ async function main(): Promise<void> {
     overrides: options.noOverrides ? [] : fileConfig.overrides,
     offline: options.offline ?? fileConfig.offline,
     cacheTtlHours: options.cacheTtlHours ?? fileConfig.cacheTtlHours,
+    maxDatabaseAgeHours:
+      options.maxDatabaseAgeHours ?? fileConfig.maxDatabaseAgeHours,
   };
 
   const report = await runScan({ rootDir: options.rootDir, config });

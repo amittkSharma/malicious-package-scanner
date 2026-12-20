@@ -31,6 +31,7 @@ const REPORT = {
   repository: "example-repo",
   projectVersions: { ".": "1.0.0", "packages/api": "2.3.0" },
   coverage: {
+    databaseUpdatedAt: "2026-09-26T22:00:00.000Z",
     packageCount: 203,
     lockfiles: [{ path: "package-lock.json", packageCount: 203 }],
   },
@@ -52,6 +53,7 @@ const EMPTY_REPORT = {
   repository: "example-repo",
   projectVersions: { ".": "0.1.0" },
   coverage: {
+    databaseUpdatedAt: "2026-09-26T22:00:00.000Z",
     packageCount: 1,
     lockfiles: [{ path: "package-lock.json", packageCount: 1 }],
   },
@@ -231,9 +233,20 @@ test("renderMarkdown: every cell from package data is escaped, so it can't break
   assert.match(md, /\| MAL-2026-6486 \|/);
 });
 
+test("renderMarkdown and renderHtml: header states when the advisory database was updated", () => {
+  assert.match(
+    renderMarkdown(REPORT),
+    /Advisory database: 2026-09-26T22:00:00\.000Z\n/,
+  );
+  assert.match(
+    renderHtml(REPORT),
+    /Advisory database: 2026-09-26T22:00:00\.000Z<\/p>/,
+  );
+});
+
 test("renderMarkdown and renderHtml: header states how many packages and lockfiles were scanned", () => {
   assert.match(renderMarkdown(REPORT), /Scanned: 203 packages in 1 lockfile\n/);
-  assert.match(renderHtml(REPORT), /Scanned: 203 packages in 1 lockfile<\/p>/);
+  assert.match(renderHtml(REPORT), /Scanned: 203 packages in 1 lockfile<br>/);
   assert.match(
     renderMarkdown(EMPTY_REPORT),
     /Scanned: 1 package in 1 lockfile\n/,

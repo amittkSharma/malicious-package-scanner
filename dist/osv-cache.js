@@ -14,20 +14,26 @@ export function resolveCacheDir(overrideDir) {
     return (overrideDir ??
         path.join(homedir(), ".cache", "malicious-package-scanner", "osv-db"));
 }
+export const HOUR_MS = 60 * 60 * 1000;
+/** Verified against a real osv-scanner v2.6.0 run — it nests its own internal "osv-scalibr"
+ * component name under whatever directory we hand it, so the real path is one level deeper than
+ * the directory we pass in. */
+export function databasePath(cacheDir) {
+    return path.join(cacheDir, "osv-scalibr", OSV_ECOSYSTEM, "all.zip");
+}
+/** When the advisory database was last downloaded, or undefined if there is none. */
+export function databaseUpdatedAt(cacheDir) {
+    try {
+        return statSync(databasePath(cacheDir)).mtime;
+    }
+    catch {
+        return undefined;
+    }
+}
 /** osv-scanner has no built-in TTL/freshness concept — it downloads once, on request, and
  * otherwise trusts whatever's cached. Freshness is a policy this tool owns, not something
  * osv-scanner tracks for us. */
 export function isCacheStale(cacheDir, ttlHours) {
-    // Verified against a real osv-scanner v2.6.0 run — it nests its own internal
-    // "osv-scalibr" component name under whatever directory we hand it, so the real path is one
-    // level deeper than the directory we pass in.
-    const dbFile = path.join(cacheDir, "osv-scalibr", OSV_ECOSYSTEM, "all.zip");
-    let mtimeMs;
-    try {
-        mtimeMs = statSync(dbFile).mtimeMs;
-    }
-    catch {
-        return true;
-    }
-    return Date.now() - mtimeMs > ttlHours * 60 * 60 * 1000;
+    const updatedAt = databaseUpdatedAt(cacheDir);
+    return !updatedAt || Date.now() - updatedAt.getTime() > ttlHours * HOUR_MS;
 }

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { applyOverrides } from "./apply-overrides.js";
 import { discoverWorkspaceProjects } from "./discover-workspaces.js";
+import { databasePath, HOUR_MS, resolveCacheDir } from "./osv-cache.js";
 import { parseNpmLockfileGraph } from "./parse-npm-lockfile.js";
 import { parsePnpmLockfileGraph } from "./parse-pnpm-lockfile.js";
 import { parseYarnLockfileGraph } from "./parse-yarn-lockfile.js";
@@ -94,12 +95,34 @@ function resolveProjectVersions(
   return versions;
 }
 
+/** A clean result is only as good as the advisory data behind it: refuse to vouch for a scan
+ * against a missing or outdated database instead of passing it silently. */
+function requireFreshDatabase(
+  updatedAt: Date | undefined,
+  maxAgeHours: number,
+): Date {
+  if (!updatedAt) {
+    throw new Error(
+      `No OSV advisory database found at ${databasePath(resolveCacheDir())}, so the scan can't be trusted. Run once without --offline to download it.`,
+    );
+  }
+  const ageMs = Date.now() - updatedAt.getTime();
+  if (ageMs > maxAgeHours * HOUR_MS) {
+    throw new Error(
+      `The OSV advisory database is ${Math.floor(ageMs / HOUR_MS)} hours old (last updated ${updatedAt.toISOString()}), older than the ${maxAgeHours}-hour limit. Run without --offline to refresh it, or raise --max-db-age-hours.`,
+    );
+  }
+  return updatedAt;
+}
+
 function toCoverage(
   rootDir: string,
   lockfiles: readonly ScannedLockfile[],
+  databaseUpdatedAt: Date,
 ): ScanCoverage {
   return {
     packageCount: lockfiles.reduce((sum, l) => sum + l.packageCount, 0),
+    databaseUpdatedAt: databaseUpdatedAt.toISOString(),
     lockfiles: lockfiles.map((l) => ({
       path: path.relative(rootDir, l.path),
       packageCount: l.packageCount,
@@ -111,13 +134,19 @@ function toCoverage(
  * (direct/transitive/depth/path), then override filtering. Graphs are built once per
  * lockfile and reused across all matches found in it. */
 export async function runScan(options: RunScanOptions): Promise<ScanReport> {
-  const { matches, lockfiles } = runOsvScan({
+  const { config } = options;
+  const { matches, lockfiles, databaseUpdatedAt } = runOsvScan({
     rootDir: options.rootDir,
-    cacheTtlHours: options.config.cacheTtlHours,
-    offline: options.config.offline,
+    // Refresh early enough that an online scan never trips its own age limit.
+    cacheTtlHours: Math.min(config.cacheTtlHours, config.maxDatabaseAgeHours),
+    offline: config.offline,
   });
 
-  const coverage = toCoverage(options.rootDir, lockfiles);
+  const coverage = toCoverage(
+    options.rootDir,
+    lockfiles,
+    requireFreshDatabase(databaseUpdatedAt, config.maxDatabaseAgeHours),
+  );
   if (coverage.packageCount === 0) {
     throw new Error(
       `osv-scanner checked 0 packages under ${options.rootDir}, so this can't be reported as a clean result. Make sure your lockfile is present and lists your dependencies.`,
@@ -131,10 +160,7 @@ export async function runScan(options: RunScanOptions): Promise<ScanReport> {
     const packageManager = detectPackageManager(match.lockfilePath);
     // Only an explicitly excluded manager may skip a match. A lockfile type without a graph
     // parser is still reported (without graph details) — never silently dropped.
-    if (
-      packageManager &&
-      !options.config.packageManagers.includes(packageManager)
-    ) {
+    if (packageManager && !config.packageManagers.includes(packageManager)) {
       continue;
     }
 
@@ -156,10 +182,7 @@ export async function runScan(options: RunScanOptions): Promise<ScanReport> {
     );
   }
 
-  const { active, suppressed } = applyOverrides(
-    findings,
-    options.config.overrides,
-  );
+  const { active, suppressed } = applyOverrides(findings, config.overrides);
 
   const referencedWorkspaces = [
     ...active.map((f) => f.workspace),
