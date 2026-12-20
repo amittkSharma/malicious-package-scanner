@@ -35,11 +35,18 @@ The package is scoped, but the command it installs is still the short `malicious
 
 ## Migrating from `malicious-package-scanner`
 
-The unscoped `malicious-package-scanner` package has moved here. Only the package name changed: replace `malicious-package-scanner` with `@amittksharma/malicious-package-scanner` in your install commands and `npx` calls. The command name, flags, and config file name (`malicious-package-scanner.config.json`) are unchanged.
+The unscoped `malicious-package-scanner` package has moved here. Replace `malicious-package-scanner` with `@amittksharma/malicious-package-scanner` in your install commands and `npx` calls. The command name and config file name (`malicious-package-scanner.config.json`) are unchanged.
+
+Version 1.0 also changes a few defaults. Check these when upgrading:
+
+- **Overrides** are now keyed by advisory ID and must have an expiry date (see [Already reviewed something and it's fine?](#already-reviewed-something-and-its-fine)). Old name-based overrides are rejected with a clear error.
+- **The default output** is a readable text summary. Add `--format json` if a script reads the output.
+- **Advisory data** refreshes every 4 hours instead of every 24, and a scan fails if that data is more than 72 hours old.
+- **The report** no longer looks up publisher details (author, repository, contact) on the npm registry, and no longer shows licenses.
 
 ## Everyday use
 
-Scan the current project and print a plain report to your terminal:
+Scan the current project and print a short, readable summary to your terminal:
 
 ```bash
 malicious-package-scanner
@@ -65,48 +72,58 @@ malicious-package-scanner --format html --output ./scan-report
 
 Available formats:
 
-- **json** — for feeding into other tools or scripts (the default)
+- **text** — a short summary for people (the default)
+- **json** — for feeding into other tools or scripts
 - **markdown** — readable in GitHub, GitLab, or any Markdown viewer
 - **html** — a shareable report you can open in a browser
 
-Want all three at once?
+Want all of them at once?
 
 ```bash
 malicious-package-scanner --format all --output ./scan-report
 ```
 
-This produces `scan-report.json`, `scan-report.md`, and `scan-report.html` in one go.
+This produces `scan-report.txt`, `scan-report.json`, `scan-report.md`, and `scan-report.html` in one go. Missing folders in the `--output` path are created for you.
 
 ## Reading the report
+
+Every report starts by saying **what was checked**: how many packages in how many lockfiles, and when the advisory database was last updated. A scan that checked nothing never passes as clean: if no packages were found, or the advisory data is missing or too old, the scan fails.
 
 Every issue found tells you:
 
 - **which package** is affected, and **which version**
-- **why** it was flagged (a short, human-readable reason)
-- whether it's a **direct** dependency (something you added yourself) or **transitive** (something pulled in by another package) — and if transitive, **how deep** in the tree it sits
-- the package's **license**, for context
-- a link to the full advisory, if you want the details
-- the publisher's **author name**, **repository**, and **contact info**, when the package is still on the public npm registry — useful if you need to report it upstream
+- **why** it was flagged (a short, human-readable reason) and a link to the full advisory
+- whether it's a **direct** dependency (something you added yourself) or **transitive** (something pulled in by another package), and if transitive, **how deep** in the tree it sits and the path that pulls it in. When the scanner can't work this out (for example, for a lockfile type it can't map), it says **unknown** rather than guessing.
+- **what to do now**: a malicious package is a compromise to respond to, not a vulnerability to upgrade away from, so the report lists the response steps
 
-If nothing is found, the report says so plainly (a green checkmark, not two empty tables) — no news is good news. A finding looks like this in the markdown report:
+If nothing is found, the report says so plainly (a green checkmark, not two empty tables). A finding looks like this in the markdown report:
 
-| Dependency | Version | Type | Path | License | Package Manager | Workspace | Advisory | Reason | Author | Package Repository | Contact |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| evil-lib | 1.2.3 | transitive (depth 2) | some-package → evil-lib | MIT | npm | . | [MAL-2026-1234](https://osv.dev/vulnerability/MAL-2026-1234) | Malicious code that exfiltrates environment variables | Evil Corp | https://github.com/evil/evil-lib | evil@example.com |
+| Dependency | Version | Type | Path | Workspace | Advisory | Reason |
+|---|---|---|---|---|---|---|
+| evil-lib | 1.2.3 | transitive (depth 2) | some-package → evil-lib | . | [MAL-2026-1234](https://osv.dev/vulnerability/MAL-2026-1234) | Malicious code that exfiltrates environment variables |
 
-Every report also names the **repository and its version** (e.g. `Repository: my-app@1.4.0`) at the top, so a report is identifiable on its own without needing to know where it came from.
+Every report also names the **repository and its version** (e.g. `Repository: my-app@1.4.0`) and the scanner version, so a report is identifiable on its own without needing to know where it came from.
 
 **Working in a monorepo?** No extra setup needed — the scanner automatically figures out whether you're in a single-package project or a workspace/monorepo. If it's a monorepo, the markdown and HTML reports group findings by project (each labeled with that project's own version), so you can tell at a glance which team needs to look at what. In the HTML report, each project's section is collapsible, so scanning a dozen projects doesn't mean scrolling through a dozen tables. If a malicious package is shared across several projects, each one gets called out separately.
 
 ## Using it in CI
 
-The scanner exits with a non-zero status code whenever it finds something, so it plugs straight into any CI pipeline as a pass/fail check:
+The scanner's exit code tells your pipeline what happened:
+
+| Exit code | Meaning |
+|---|---|
+| `0` | No known-malicious packages found |
+| `1` | Known-malicious packages found |
+| `2` | Usage, config or scan error (including "nothing was scanned" and "advisory data too old") |
+| `3` | The osv-scanner binary isn't available |
+
+So it plugs straight into any CI pipeline as a pass/fail check:
 
 ```bash
 malicious-package-scanner --format json --output ./scan-report
 ```
 
-If this step fails your build, that's the point — something in your dependency tree matched a known-malicious package advisory and is worth a look before shipping.
+If this step fails your build, that's the point: something in your dependency tree matched a known-malicious package advisory and is worth a look before shipping. Add `--no-overrides` to ignore the config's overrides and report every finding.
 
 A minimal GitHub Actions step:
 
@@ -123,30 +140,37 @@ A minimal GitHub Actions step:
 
 ## Keeping the malicious-package data fresh
 
-The scanner keeps a local, offline-friendly copy of the OSV.dev advisory data and refreshes it automatically once it gets old (by default, once a day). You don't need to do anything for this — it just happens the next time you run a scan.
+The scanner keeps a local, offline-friendly copy of the OSV.dev advisory data and refreshes it automatically once it gets old (by default, every 4 hours). You don't need to do anything for this: it just happens the next time you run a scan.
 
-If you're on a machine without internet access, or want to guarantee no network calls happen, add `--offline` and it'll use whatever data it already has cached. This also skips the optional lookup of a flagged package's author/repository/contact info from the npm registry — with `--offline`, nothing touches the network, full stop.
+If you're on a machine without internet access, or want to guarantee no network calls happen, add `--offline` and it'll use whatever data it already has cached.
 
 ```bash
 malicious-package-scanner --offline
 ```
 
-Want to control how often the advisory data refreshes? Use `--cache-ttl-hours` (default: 24):
+Want to control how often the advisory data refreshes? Use `--cache-ttl-hours` (default: 4):
 
 ```bash
-malicious-package-scanner --cache-ttl-hours 6
+malicious-package-scanner --cache-ttl-hours 1
 ```
+
+Malicious packages are usually caught within hours, so a clean result on old advisory data means little. The scan fails when the data is older than `--max-db-age-hours` (default: 72). Raise it if you deliberately scan offline against older data:
+
+```bash
+malicious-package-scanner --offline --max-db-age-hours 168
+```
+
+Both settings can also go in the config file as `cacheTtlHours` and `maxDatabaseAgeHours`.
 
 ## Already reviewed something and it's fine?
 
-Sometimes a flagged package is a false positive, or your team has already reviewed it and decided the risk is acceptable. You can tell the scanner to stop flagging it by adding a small config file named `malicious-package-scanner.config.json` in your project root, listing the package name and your reason for accepting it. The scanner will still show that it was suppressed in the report (so nothing gets silently swept under the rug) — it just won't count against your scan.
+Sometimes a flagged package is a false positive, or your team has already reviewed it and decided the risk is acceptable. You can tell the scanner to stop flagging it by adding a small config file named `malicious-package-scanner.config.json` in your project root, listing the advisory ID, your reason for accepting it, and when to look at it again. The scanner will still show that it was suppressed in the report (so nothing gets silently swept under the rug); it just won't count against your scan.
 
 ```json
 {
   "overrides": [
     {
-      "name": "some-flagged-package",
-      "version": "1.2.3",
+      "advisoryId": "MAL-2026-1234",
       "reason": "Reviewed by security team, confirmed false positive",
       "expiresAt": "2026-12-31"
     }
@@ -154,7 +178,10 @@ Sometimes a flagged package is a false positive, or your team has already review
 }
 ```
 
-Leave out `"version"` to suppress every version of that package, and leave out `"expiresAt"` to suppress it indefinitely (not recommended — a date forces someone to revisit it later).
+- Overrides match an **advisory**, not a package name, so accepting one advisory never hides a new one for the same package.
+- `reason` and `expiresAt` are required. The expiry must be a real `YYYY-MM-DD` date at most 180 days away. Once it passes, the finding comes back.
+- The config file is checked strictly: a typo, a missing field or an invalid date stops the scan with an error that names the problem, instead of being silently ignored.
+- Anyone who can edit this file can suppress a finding. Protect it like code: for example, require security-team review for it with a `CODEOWNERS` entry, and use `--no-overrides` in CI where no exceptions should apply.
 
 ## A few things worth knowing
 
@@ -170,3 +197,5 @@ Run the built-in help at any time:
 ```bash
 malicious-package-scanner --help
 ```
+
+Check which version you have with `malicious-package-scanner --version`.
