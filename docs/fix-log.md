@@ -165,7 +165,7 @@ _Branch: `fix/yarn-berry` · Completed: 20 December 2026_
 
 **Goal:** fix what a real-world test turned up before 1.0.0 is published in Phase 4. The test scanned a 50-project Yarn 4 monorepo (3389 packages) and a single-project Yarn 4 service (1521 packages), then planted a known-malicious package (`MAL-2026-6486`) in copies of both.
 
-**Method:** test-first. The Yarn 4 test fixture is a real `yarn@4.18.1 install` lockfile. Final state: **141 tests pass, 1 skipped** (opt-in e2e), `biome check` clean.
+**Method:** test-first. The Yarn 4 test fixture is a real `yarn@4.18.1 install` lockfile. Final state: **142 tests pass, 1 skipped** (opt-in e2e), `biome check` clean.
 
 ### Problems fixed
 
@@ -174,6 +174,7 @@ _Branch: `fix/yarn-berry` · Completed: 20 December 2026_
 | D1 (brought forward from Phase 5) | High | Only classic Yarn 1 lockfiles were understood. In Yarn 2+ repos every finding was reported as type "unknown" in project ".", even a direct dependency of a named project, so a monorepo report couldn't say which team had to act. Detection itself was unaffected. | New `parseYarnBerryLockfileGraph` reads the YAML lockfile with the existing `yaml` dependency and the shared graph walker. Projects come from the lockfile's own `name@workspace:path` entries, so no `package.json` is read. Aliases are reported under the installed package's name (the name osv-scanner matches). Packages Yarn patches implicitly resolve normally. `loadGraph` picks the parser by the `__metadata` entry only Yarn 2+ lockfiles have. | `src/parse-yarn-lockfile.ts`, `src/scan.ts` | `yarn berry: …` (5 tests), `runScan: a Yarn 2+ monorepo finding is placed in every project that uses it` |
 | Unknown type unexplained | Medium | A finding with type "unknown" had no explanation, so it could be read as a parsing glitch and ignored. | One shared note, shown once in text, Markdown and HTML whenever a finding's type is unknown: the dependency path couldn't be worked out, the finding is still real, and how to trace it. | `src/reporters.ts` | `every format explains an unknown dependency type, and only when there is one` |
 | Missing final newline | Low | `.txt` and `.json` report files didn't end with a newline. | The CLI makes every written file and stdout output end with exactly one newline, whatever the renderer returns. | `src/cli.ts` | `cli: every report file and stdout end with exactly one newline` |
+| osv-scanner log in the terminal (found while re-checking the fix above) | Low | `execFileSync` copies a child's stderr to the terminal unless told otherwise, so every scan printed osv-scanner's internal log ("Loaded npm local db…", "Starting filesystem walk…") around the report. | osv-scanner's stderr is captured, not shown; it is still included in the error when osv-scanner fails. Because that log was the only sign of progress during the advisory download, the scanner now prints one line of its own: "Updating the OSV advisory database (about 200 MB)...". Verified on the real binary with a forced refresh. | `src/run-osv-scan.ts` | `cli: osv-scanner's own log stays out of the terminal; a database update is announced`, `any other osv-scanner failure reports its exit code and its own error output` |
 
 ### Verified on real repositories (copies with a planted malicious package)
 

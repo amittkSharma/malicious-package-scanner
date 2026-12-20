@@ -35,10 +35,13 @@ test(
 );
 
 test(
-  "any other osv-scanner failure reports its exit code",
+  "any other osv-scanner failure reports its exit code and its own error output",
   POSIX_ONLY,
   async () => {
-    await assert.rejects(scanWith("", 127), /osv-scanner failed \(exit 127\)/);
+    await assert.rejects(
+      scanWith("", 127),
+      /osv-scanner failed \(exit 127\): Scanning dir \(osv-scanner log\)/,
+    );
   },
 );
 

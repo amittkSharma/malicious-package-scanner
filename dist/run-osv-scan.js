@@ -20,6 +20,7 @@ export function runOsvScan(options) {
     ];
     if (stale && !options.offline) {
         args.push("--download-offline-databases");
+        process.stderr.write("Updating the OSV advisory database (about 200 MB)...\n");
     }
     const stdout = runAllowingFindingsExit(options.scannerPath, args, cacheDir, options.rootDir);
     return {
@@ -34,6 +35,9 @@ function runAllowingFindingsExit(command, args, cacheDir, rootDir) {
     try {
         return execFileSync(command, args, {
             encoding: "utf8",
+            // Capture stderr instead of passing osv-scanner's progress log through to the terminal;
+            // it is still included in the error below if the scan fails.
+            stdio: ["ignore", "pipe", "pipe"],
             // execFileSync's default 1MB maxBuffer is easily exceeded by real monorepo scans (a
             // few thousand packages already produces several MB of JSON) — 200MB comfortably covers
             // even very large dependency trees without risking unbounded memory growth.

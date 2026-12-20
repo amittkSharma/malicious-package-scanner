@@ -18,7 +18,7 @@ export const POSIX_ONLY = {
 
 /** Writes a stand-in for osv-scanner and returns its absolute path. Like the real v2.6.0 binary,
  * it only lists every scanned package when called with --all-packages; without it a clean scan
- * prints no results at all. `output` may be an object (written as JSON) or a raw string. */
+ * prints no results at all. Like the real one, it logs progress to stderr. `output` may be an object (written as JSON) or a raw string. */
 export function fakeOsvScanner({
   output = { results: [] },
   exitCode = 0,
@@ -36,7 +36,7 @@ export function fakeOsvScanner({
     `#!/bin/sh
 case " $* " in
   *" --version "*) echo "osv-scanner version: ${version}" ;;
-  *" --all-packages "*) cat "${outputFile}"; exit ${exitCode} ;;
+  *" --all-packages "*) echo "Scanning dir (osv-scanner log)" >&2; cat "${outputFile}"; exit ${exitCode} ;;
   *) echo '{"results":[]}' ;;
 esac
 `,

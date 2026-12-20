@@ -243,3 +243,25 @@ test(
     );
   },
 );
+
+test(
+  "cli: osv-scanner's own log stays out of the terminal; a database update is announced",
+  POSIX_ONLY,
+  () => {
+    const rootDir = mkdtempSync(path.join(tmpdir(), "cli-root-"));
+    // Older than the 4-hour refresh interval, so an online scan updates the database.
+    const env = fakeScannerEnv(maliciousOutput(rootDir), {
+      databaseAgeHours: 5,
+    });
+    const online = spawnSync(process.execPath, [CLI, "--root", rootDir], {
+      encoding: "utf8",
+      env: { ...process.env, ...env },
+    });
+    assert.equal(online.status, 1, online.stderr);
+    assert.doesNotMatch(online.stderr, /osv-scanner log/);
+    assert.match(online.stderr, /Updating the OSV advisory database/);
+
+    const offline = runCli(["--root", rootDir], maliciousOutput(rootDir));
+    assert.doesNotMatch(offline.stderr, /osv-scanner log|Updating/);
+  },
+);
