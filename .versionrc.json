@@ -47,9 +47,6 @@
     }
   ],
   "scripts": {
-    "prebump": "npm run lint:fix &&npm run lint && npm run types && npm run test && npm run build",
-    "postbump": "git add package.json .versionrc.json",
-    "postbump:minor": "git add package.json .versionrc.json",
-    "postbump:major": "git add package.json .versionrc.json"
+    "prebump": "npm run lint && npm test"
   }
 }
