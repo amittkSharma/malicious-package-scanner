@@ -103,7 +103,6 @@ test("toFindings: dependency shared by two workspace projects fans out into one 
 });
 
 const OFFLINE_CONFIG = {
-  packageManagers: ["npm", "yarn", "pnpm"],
   overrides: [],
   cacheTtlHours: 4,
   maxDatabaseAgeHours: 72,

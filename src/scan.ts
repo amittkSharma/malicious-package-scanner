@@ -182,12 +182,8 @@ export async function runScan(options: RunScanOptions): Promise<ScanReport> {
   const findings: MaliciousFinding[] = [];
 
   for (const match of matches) {
+    // A lockfile type without a graph parser is still reported, just without graph details.
     const packageManager = detectPackageManager(match.lockfilePath);
-    // Only an explicitly excluded manager may skip a match. A lockfile type without a graph
-    // parser is still reported (without graph details) — never silently dropped.
-    if (packageManager && !config.packageManagers.includes(packageManager)) {
-      continue;
-    }
 
     let projectGraphs = graphCache.get(match.lockfilePath);
     if (!projectGraphs) {

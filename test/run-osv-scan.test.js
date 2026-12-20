@@ -7,7 +7,6 @@ import { runScan } from "../dist/scan.js";
 import { POSIX_ONLY, withFakeOsvScanner } from "./helpers/fake-osv-scanner.js";
 
 const CONFIG = {
-  packageManagers: ["npm", "yarn", "pnpm"],
   overrides: [],
   cacheTtlHours: 4,
   maxDatabaseAgeHours: 72,

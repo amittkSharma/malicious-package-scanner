@@ -112,7 +112,6 @@ export type DependencyGraphEntry = {
 export type DependencyGraph = Map<string, DependencyGraphEntry>;
 
 export type ScannerConfig = {
-  packageManagers?: PackageManager[];
   overrides?: MaliciousPackageOverride[];
   /** Hours before the local OSV database cache is considered stale and refreshed. */
   cacheTtlHours?: number;

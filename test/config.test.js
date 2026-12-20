@@ -10,7 +10,6 @@ test("loadConfig: missing file returns defaults", () => {
     path.join(tmpdir(), "malicious-package-scanner-no-such-config.json"),
   );
   assert.deepEqual(config, {
-    packageManagers: ["npm", "yarn", "pnpm"],
     overrides: [],
     cacheTtlHours: 4,
     maxDatabaseAgeHours: 72,
@@ -46,7 +45,6 @@ const VALID_OVERRIDE = {
 
 test("loadConfig: a fully specified valid config loads unchanged", () => {
   const config = {
-    packageManagers: ["npm"],
     overrides: [VALID_OVERRIDE],
     cacheTtlHours: 6,
     maxDatabaseAgeHours: 24,
@@ -97,15 +95,11 @@ for (const [description, config, expectedError] of [
     /overrides\[0\]: unknown key "expiresat"/,
   ],
   ["a misspelled top-level key", { overide: [] }, /unknown key "overide"/],
+  // Removed in 1.0: excluding a package manager silently dropped its findings.
   [
-    "an unknown package manager",
-    { packageManagers: ["bun"] },
-    /"packageManagers"/,
-  ],
-  [
-    "an empty packageManagers list",
-    { packageManagers: [] },
-    /"packageManagers"/,
+    "the removed packageManagers key",
+    { packageManagers: ["npm"] },
+    /unknown key "packageManagers"/,
   ],
   ["a non-positive cacheTtlHours", { cacheTtlHours: -1 }, /"cacheTtlHours"/],
   [
