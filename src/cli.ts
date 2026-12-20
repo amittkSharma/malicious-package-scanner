@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { parseArgs } from "node:util";
 import { isPositiveNumber, loadConfig } from "./config.js";
+import { errorMessage } from "./errors.js";
 import { ScannerUnavailableError } from "./osv-binary.js";
 import {
   formatCoverage,
@@ -11,16 +13,20 @@ import {
   renderText,
 } from "./reporters.js";
 import { runScan } from "./scan.js";
+import type { ScanReport } from "./types.js";
 import { TOOL_VERSION } from "./version.js";
 
-const FORMAT_EXTENSIONS = {
-  text: "txt",
-  json: "json",
-  markdown: "md",
-  html: "html",
-} as const;
-type Format = keyof typeof FORMAT_EXTENSIONS;
-const ALL_FORMATS = Object.keys(FORMAT_EXTENSIONS) as Format[];
+const FORMATS = {
+  text: { extension: "txt", render: renderText },
+  json: { extension: "json", render: renderJson },
+  markdown: { extension: "md", render: renderMarkdown },
+  html: { extension: "html", render: renderHtml },
+} satisfies Record<
+  string,
+  { extension: string; render: (report: ScanReport) => string }
+>;
+type Format = keyof typeof FORMATS;
+const ALL_FORMATS = Object.keys(FORMATS) as Format[];
 
 const USAGE = `Usage: malicious-package-scanner [options]
 
@@ -55,107 +61,42 @@ Environment:
                         Download osv-scanner through a proxy (Node 22.21+ / 24+)
 `;
 
-type CliOptions = {
-  rootDir: string;
-  configPath: string;
-  formats: Format[];
-  outputBasePath?: string;
-  offline?: boolean;
-  noOverrides: boolean;
-  noDownload: boolean;
-  cacheTtlHours?: number;
-  maxDatabaseAgeHours?: number;
-};
-
-/** Every flag that takes a value shares this one failure mode — argv[++i] running off the end of
- * the array (or into the next flag) — so it's validated once here rather than at each call site. */
-function requireValue(argv: string[], i: number, flag: string): string {
-  const value = argv[i];
-  if (value === undefined || value.startsWith("--")) {
-    throw new Error(`Missing value for ${flag}\n\n${USAGE}`);
+function parseCommandLine(argv: string[]) {
+  try {
+    return parseArgs({
+      args: argv,
+      options: {
+        root: { type: "string" },
+        config: { type: "string" },
+        format: { type: "string", default: "text" },
+        output: { type: "string" },
+        offline: { type: "boolean", default: false },
+        "no-overrides": { type: "boolean", default: false },
+        "no-download": { type: "boolean", default: false },
+        "cache-ttl-hours": { type: "string" },
+        "max-db-age-hours": { type: "string" },
+        version: { type: "boolean", short: "v", default: false },
+        help: { type: "boolean", short: "h", default: false },
+      },
+    }).values;
+  } catch (error) {
+    throw new Error(
+      `${errorMessage(error)}\nRun with --help to see the options.`,
+    );
   }
-  return value;
 }
 
-function requireHours(argv: string[], i: number, flag: string): number {
-  const raw = requireValue(argv, i, flag);
-  const hours = Number(raw);
+function parseHours(value: string | undefined, flag: string) {
+  if (value === undefined) {
+    return undefined;
+  }
+  const hours = Number(value);
   if (!isPositiveNumber(hours)) {
     throw new Error(
-      `Invalid ${flag} value: "${raw}" must be a positive number of hours\n\n${USAGE}`,
+      `Invalid ${flag} value: "${value}" must be a positive number of hours.`,
     );
   }
   return hours;
-}
-
-function parseArgs(argv: string[]): CliOptions {
-  let rootDir = process.cwd();
-  let formats: Format[] = ["text"];
-  let outputBasePath: string | undefined;
-  let offline: boolean | undefined;
-  let noOverrides = false;
-  let noDownload = false;
-  let cacheTtlHours: number | undefined;
-  let maxDatabaseAgeHours: number | undefined;
-  let configPath: string | undefined;
-
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    switch (arg) {
-      case "-h":
-      case "--help":
-        process.stdout.write(USAGE);
-        process.exit(0);
-        break;
-      case "-v":
-      case "--version":
-        process.stdout.write(`${TOOL_VERSION}\n`);
-        process.exit(0);
-        break;
-      case "--root":
-        rootDir = path.resolve(requireValue(argv, ++i, arg));
-        break;
-      case "--config":
-        configPath = requireValue(argv, ++i, arg);
-        break;
-      case "--format":
-        formats = parseFormats(requireValue(argv, ++i, arg));
-        break;
-      case "--output":
-        outputBasePath = requireValue(argv, ++i, arg);
-        break;
-      case "--offline":
-        offline = true;
-        break;
-      case "--no-overrides":
-        noOverrides = true;
-        break;
-      case "--no-download":
-        noDownload = true;
-        break;
-      case "--cache-ttl-hours":
-        cacheTtlHours = requireHours(argv, ++i, arg);
-        break;
-      case "--max-db-age-hours":
-        maxDatabaseAgeHours = requireHours(argv, ++i, arg);
-        break;
-      default:
-        throw new Error(`Unknown option: ${arg}\n\n${USAGE}`);
-    }
-  }
-
-  return {
-    rootDir,
-    configPath:
-      configPath ?? path.join(rootDir, "malicious-package-scanner.config.json"),
-    formats,
-    outputBasePath,
-    offline,
-    noOverrides,
-    noDownload,
-    cacheTtlHours,
-    maxDatabaseAgeHours,
-  };
 }
 
 function parseFormats(value: string): Format[] {
@@ -173,46 +114,54 @@ function parseFormats(value: string): Format[] {
   });
 }
 
-const RENDERERS: Record<
-  Format,
-  (report: Awaited<ReturnType<typeof runScan>>) => string
-> = {
-  text: renderText,
-  json: renderJson,
-  markdown: renderMarkdown,
-  html: renderHtml,
-};
-
 async function main(): Promise<void> {
-  const options = parseArgs(process.argv.slice(2));
+  const args = parseCommandLine(process.argv.slice(2));
+  if (args.help) {
+    process.stdout.write(USAGE);
+    return;
+  }
+  if (args.version) {
+    process.stdout.write(`${TOOL_VERSION}\n`);
+    return;
+  }
 
-  if (!options.outputBasePath && options.formats.length > 1) {
+  const rootDir = path.resolve(args.root ?? ".");
+  const formats = parseFormats(args.format);
+  const cacheTtlHours = parseHours(
+    args["cache-ttl-hours"],
+    "--cache-ttl-hours",
+  );
+  const maxDatabaseAgeHours = parseHours(
+    args["max-db-age-hours"],
+    "--max-db-age-hours",
+  );
+  if (!args.output && formats.length > 1) {
     throw new Error(
       "--format with multiple formats requires --output (stdout can only carry one format).",
     );
   }
 
-  const fileConfig = loadConfig(options.configPath);
-  const config = {
-    ...fileConfig,
-    overrides: options.noOverrides ? [] : fileConfig.overrides,
-    offline: options.offline ?? fileConfig.offline,
-    cacheTtlHours: options.cacheTtlHours ?? fileConfig.cacheTtlHours,
-    maxDatabaseAgeHours:
-      options.maxDatabaseAgeHours ?? fileConfig.maxDatabaseAgeHours,
-  };
-
+  const fileConfig = loadConfig(
+    args.config ?? path.join(rootDir, "malicious-package-scanner.config.json"),
+  );
   const report = await runScan({
-    rootDir: options.rootDir,
-    config,
-    allowDownload: !options.noDownload,
+    rootDir,
+    config: {
+      overrides: args["no-overrides"] ? [] : fileConfig.overrides,
+      offline: args.offline || fileConfig.offline,
+      cacheTtlHours: cacheTtlHours ?? fileConfig.cacheTtlHours,
+      maxDatabaseAgeHours:
+        maxDatabaseAgeHours ?? fileConfig.maxDatabaseAgeHours,
+    },
+    allowDownload: !args["no-download"],
   });
 
-  for (const format of options.formats) {
-    // Text files end with exactly one newline, whichever renderer produced them.
-    const rendered = `${RENDERERS[format](report).trimEnd()}\n`;
-    if (options.outputBasePath) {
-      const filePath = `${options.outputBasePath}.${FORMAT_EXTENSIONS[format]}`;
+  for (const format of formats) {
+    const { extension, render } = FORMATS[format];
+    // Every output ends with exactly one newline, whichever renderer produced it.
+    const rendered = `${render(report).trimEnd()}\n`;
+    if (args.output) {
+      const filePath = `${args.output}.${extension}`;
       mkdirSync(path.dirname(filePath), { recursive: true });
       writeFileSync(filePath, rendered);
       process.stderr.write(`Wrote ${filePath}\n`);
@@ -222,7 +171,7 @@ async function main(): Promise<void> {
   }
 
   // The text report already is this summary; repeat it only alongside other formats.
-  if (options.outputBasePath || !options.formats.includes("text")) {
+  if (args.output || !formats.includes("text")) {
     process.stderr.write(
       `${report.findings.length} known-malicious package(s) found, ${report.suppressed.length} suppressed by override (scanned ${formatCoverage(report)}).\n`,
     );
@@ -231,8 +180,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-  process.stderr.write(
-    `${error instanceof Error ? error.message : String(error)}\n`,
-  );
+  process.stderr.write(`${errorMessage(error)}\n`);
   process.exitCode = error instanceof ScannerUnavailableError ? 3 : 2;
 });

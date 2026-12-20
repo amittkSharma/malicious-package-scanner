@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { errorMessage } from "./errors.js";
 import type { ScannerConfig } from "./types.js";
 
 const DEFAULT_CACHE_TTL_HOURS = 4;
@@ -33,7 +34,7 @@ function readConfigFile(configPath: string, now: Date): ScannerConfig {
     parsed = JSON.parse(readFileSync(configPath, "utf8"));
   } catch (error) {
     throw new Error(
-      `Failed to parse config file at ${configPath}: ${error instanceof Error ? error.message : String(error)}`,
+      `Failed to parse config file at ${configPath}: ${errorMessage(error)}`,
     );
   }
   const problem = findConfigProblem(parsed, now);

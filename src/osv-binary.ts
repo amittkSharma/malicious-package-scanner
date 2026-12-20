@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { errorMessage } from "./errors.js";
 import { cacheRoot } from "./osv-cache.js";
 import {
   OSV_SCANNER_PINS,
@@ -255,12 +256,4 @@ function sha256(data: Buffer): string {
 
 function fileSha256(filePath: string): string {
   return sha256(readFileSync(filePath));
-}
-
-function errorMessage(error: unknown): string {
-  if (!(error instanceof Error)) {
-    return String(error);
-  }
-  const cause = (error.cause as { code?: string } | undefined)?.code;
-  return cause ? `${error.message} (${cause})` : error.message;
 }

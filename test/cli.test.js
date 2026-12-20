@@ -81,7 +81,8 @@ for (const flag of ["--max-db-age-hours", "--cache-ttl-hours"]) {
     test(`cli: ${flag} ${value} is rejected`, POSIX_ONLY, () => {
       const rootDir = mkdtempSync(path.join(tmpdir(), "cli-root-"));
       const result = runCli(
-        ["--root", rootDir, flag, value],
+        // "=" so "-1" reaches the hours check instead of reading as an option.
+        ["--root", rootDir, `${flag}=${value}`],
         maliciousOutput(rootDir),
       );
       assert.equal(result.status, 2);
@@ -265,3 +266,18 @@ test(
     assert.doesNotMatch(offline.stderr, /osv-scanner log|Updating/);
   },
 );
+
+for (const [description, args, expected] of [
+  ["an unknown option", ["--bogus"], /--bogus/],
+  ["a missing option value", ["--root"], /--root/],
+  ["an option where a value belongs", ["--root", "--offline"], /--root/],
+]) {
+  test(`cli: ${description} is a usage error (exit 2)`, () => {
+    const result = spawnSync(process.execPath, [CLI, ...args], {
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, expected);
+    assert.match(result.stderr, /--help/);
+  });
+}
