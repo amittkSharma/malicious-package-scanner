@@ -1,8 +1,11 @@
 import { parse as parseYaml } from "yaml";
 import {
   buildDependencyGraph,
+  type DependencyFields,
   type DependencySpec,
+  projectDependencies,
   splitAtNameSeparator,
+  toSpecs,
 } from "./dependency-graph.js";
 import type { WorkspaceProject } from "./discover-workspaces.js";
 import type { DependencyGraph } from "./types.js";
@@ -103,20 +106,11 @@ export function parseYarnLockfileGraph(
 
   const graphs = new Map<string, DependencyGraph>();
   for (const project of projects) {
-    const pkg = JSON.parse(project.packageJsonContent) as {
-      dependencies?: Record<string, string>;
-      devDependencies?: Record<string, string>;
-      optionalDependencies?: Record<string, string>;
-    };
-    const rootDeps = {
-      ...pkg.dependencies,
-      ...pkg.devDependencies,
-      ...pkg.optionalDependencies,
-    };
-
+    const pkg: DependencyFields<string> = JSON.parse(
+      project.packageJsonContent,
+    );
     const graph = buildDependencyGraph({
-      rootDependencies: () =>
-        Object.entries(rootDeps).map(([name, range]) => ({ name, range })),
+      rootDependencies: () => toSpecs(projectDependencies(pkg)),
       resolve: (_fromKey, name, range) => {
         const descriptor = `${name}@${range}`;
         return entries.has(descriptor) ? descriptor : undefined;
@@ -143,13 +137,6 @@ type BerryEntry = {
   resolution: string;
   dependencies?: Record<string, string>;
 };
-
-function berryDependencies(entry: BerryEntry): DependencySpec[] {
-  return Object.entries(entry.dependencies ?? {}).map(([name, range]) => ({
-    name,
-    range,
-  }));
-}
 
 /** Yarn 2+ yarn.lock maps "descriptor, descriptor" keys (e.g. "a@npm:^1.0.0") to one resolved
  * package, and stores each dependency as the same kind of descriptor, so an edge is an exact key
@@ -178,7 +165,7 @@ export function parseYarnBerryLockfileGraph(
       continue;
     }
     const graph = buildDependencyGraph({
-      rootDependencies: () => berryDependencies(entry),
+      rootDependencies: () => toSpecs(entry.dependencies),
       resolve: (_fromKey, name, range) => {
         const descriptor = `${name}@${range}`;
         return entries.has(descriptor) ? descriptor : undefined;
@@ -189,7 +176,7 @@ export function parseYarnBerryLockfileGraph(
           node && {
             name: splitAtNameSeparator(node.resolution).name,
             version: node.version,
-            dependencies: berryDependencies(node),
+            dependencies: toSpecs(node.dependencies),
           }
         );
       },

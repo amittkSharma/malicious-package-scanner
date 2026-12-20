@@ -1,4 +1,8 @@
-import { buildDependencyGraph } from "./dependency-graph.js";
+import {
+  buildDependencyGraph,
+  projectDependencies,
+  toSpecs,
+} from "./dependency-graph.js";
 import type { DependencyGraph } from "./types.js";
 
 type NpmPackageEntry = {
@@ -60,16 +64,9 @@ export function parseNpmLockfileGraph(
 
   const graphs = new Map<string, DependencyGraph>();
   for (const projectKey of listProjectKeys(packages)) {
-    const project = packages[projectKey] ?? {};
-    const rootDeps = {
-      ...project.dependencies,
-      ...project.devDependencies,
-      ...project.optionalDependencies,
-    };
-
     const graph = buildDependencyGraph({
       rootDependencies: () =>
-        Object.entries(rootDeps).map(([name, range]) => ({ name, range })),
+        toSpecs(projectDependencies(packages[projectKey] ?? {})),
       // npm's nearest-node_modules-wins physical layout already guarantees the copy found is the
       // one satisfying this specific edge, so the requested range itself is unused here. A root
       // fromKey ("") always means "start from this project", not necessarily the repo root.
@@ -83,14 +80,13 @@ export function parseNpmLockfileGraph(
         const name =
           pkg.name ??
           key.slice(key.lastIndexOf("node_modules/") + "node_modules/".length);
-        const dependencies = Object.entries({
-          ...pkg.dependencies,
-          ...pkg.optionalDependencies,
-        }).map(([depName, range]) => ({ name: depName, range }));
         return {
           name,
           version: pkg.version ?? "",
-          dependencies,
+          dependencies: toSpecs({
+            ...pkg.dependencies,
+            ...pkg.optionalDependencies,
+          }),
         };
       },
     });

@@ -1,7 +1,9 @@
 import { parse as parseYaml } from "yaml";
 import {
   buildDependencyGraph,
+  projectDependencies,
   splitAtNameSeparator,
+  toSpecs,
 } from "./dependency-graph.js";
 import type { DependencyGraph } from "./types.js";
 
@@ -46,15 +48,9 @@ export function parsePnpmLockfileGraph(
 
   const graphs = new Map<string, DependencyGraph>();
   for (const [projectPath, importer] of Object.entries(importers)) {
-    const rootDeps = {
-      ...importer.dependencies,
-      ...importer.devDependencies,
-      ...importer.optionalDependencies,
-    };
-
     const graph = buildDependencyGraph({
       rootDependencies: () =>
-        Object.entries(rootDeps).map(([name, dep]) => ({
+        Object.entries(projectDependencies(importer)).map(([name, dep]) => ({
           name,
           range: dep.version,
         })),
@@ -68,17 +64,13 @@ export function parsePnpmLockfileGraph(
           return undefined;
         }
         const { name, plainVersion } = splitSnapshotKey(key);
-        const dependencies = Object.entries({
-          ...snapshot.dependencies,
-          ...snapshot.optionalDependencies,
-        }).map(([depName, depVersion]) => ({
-          name: depName,
-          range: depVersion,
-        }));
         return {
           name,
           version: plainVersion,
-          dependencies,
+          dependencies: toSpecs({
+            ...snapshot.dependencies,
+            ...snapshot.optionalDependencies,
+          }),
         };
       },
     });

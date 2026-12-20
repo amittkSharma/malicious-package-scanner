@@ -2,6 +2,29 @@ import type { DependencyGraph } from "./types.js";
 
 export type DependencySpec = { name: string; range: string };
 
+export type DependencyFields<T> = {
+  dependencies?: Record<string, T>;
+  devDependencies?: Record<string, T>;
+  optionalDependencies?: Record<string, T>;
+};
+
+/** A project's own direct dependencies: regular, dev and optional. */
+export function projectDependencies<T>(
+  project: DependencyFields<T>,
+): Record<string, T> {
+  return {
+    ...project.dependencies,
+    ...project.devDependencies,
+    ...project.optionalDependencies,
+  };
+}
+
+export function toSpecs(
+  dependencies: Record<string, string> = {},
+): DependencySpec[] {
+  return Object.entries(dependencies).map(([name, range]) => ({ name, range }));
+}
+
 /** Splits a lockfile key of the form "name@rest" (a yarn descriptor "name@range", or a pnpm
  * snapshot key "name@version(...)") into its name and everything after the separator. Scoped
  * package names ("@scope/name") contain their own leading "@", so the separator is the *second*
