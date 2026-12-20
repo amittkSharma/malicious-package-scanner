@@ -73,7 +73,7 @@ export function fakeScannerEnv(
 }
 
 /** Runs fn with the given variables set on process.env (undefined deletes), then restores them. */
-export async function withEnv(vars, fn) {
+async function withEnv(vars, fn) {
   const original = Object.fromEntries(
     Object.keys(vars).map((key) => [key, process.env[key]]),
   );
@@ -93,6 +93,14 @@ export async function withEnv(vars, fn) {
     apply(original);
   }
 }
+
+/** The default config, offline so no test touches the network. */
+export const OFFLINE_CONFIG = {
+  overrides: [],
+  cacheTtlHours: 4,
+  maxDatabaseAgeHours: 72,
+  offline: true,
+};
 
 export function withFakeOsvScanner(osvOutput, fn, options) {
   return withEnv(fakeScannerEnv(osvOutput, options), fn);

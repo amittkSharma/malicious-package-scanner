@@ -4,20 +4,17 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { runScan } from "../dist/scan.js";
-import { POSIX_ONLY, withFakeOsvScanner } from "./helpers/fake-osv-scanner.js";
-
-const CONFIG = {
-  overrides: [],
-  cacheTtlHours: 4,
-  maxDatabaseAgeHours: 72,
-  offline: true,
-};
+import {
+  OFFLINE_CONFIG,
+  POSIX_ONLY,
+  withFakeOsvScanner,
+} from "./helpers/fake-osv-scanner.js";
 
 function scanWith(output, exitCode) {
   const rootDir = mkdtempSync(path.join(tmpdir(), "run-osv-"));
   return withFakeOsvScanner(
     output,
-    () => runScan({ rootDir, config: CONFIG }),
+    () => runScan({ rootDir, config: OFFLINE_CONFIG }),
     { exitCode },
   );
 }

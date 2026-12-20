@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { detectPackageManager, runScan, toFindings } from "../dist/scan.js";
 import {
   maliciousOutput,
+  OFFLINE_CONFIG,
   osvResult,
   POSIX_ONLY,
   withFakeOsvScanner,
@@ -101,13 +102,6 @@ test("toFindings: dependency shared by two workspace projects fans out into one 
     "packages/foo",
   ]);
 });
-
-const OFFLINE_CONFIG = {
-  overrides: [],
-  cacheTtlHours: 4,
-  maxDatabaseAgeHours: 72,
-  offline: true,
-};
 
 test(
   "runScan: a MAL- match from a lockfile type without a graph parser is reported, not dropped",
