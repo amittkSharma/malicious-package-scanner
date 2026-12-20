@@ -35,6 +35,17 @@ function formatDependencyType(finding) {
 function plural(count, noun) {
     return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
+/** Which osv-scanner ran and how far it can be trusted, e.g.
+ * "osv-scanner 2.6.0 (pinned, SHA-256 verified)". */
+function formatScanner(report) {
+    const { version, source } = report.osvScanner;
+    return source === "pinned"
+        ? `osv-scanner ${version} (pinned, SHA-256 verified)`
+        : `osv-scanner ${version} (from OSV_SCANNER_PATH, not hash-verified)`;
+}
+function scannerLine(report) {
+    return `Scanner: ${formatScanner(report)}, malicious-package-scanner ${report.toolVersion}`;
+}
 /** "203 packages in 1 lockfile": what was actually checked, so a clean result can be told
  * apart from a scan that covered nothing. */
 export function formatCoverage(report) {
@@ -65,6 +76,7 @@ export function renderText(report) {
     const lines = [
         `Malicious package scan: ${repositoryLabel(report)}`,
         `Scanned ${formatCoverage(report)} against the OSV advisory database from ${report.coverage.databaseUpdatedAt}.`,
+        scannerLine(report),
         "",
     ];
     if (findings.length === 0) {
@@ -158,7 +170,7 @@ function suppressedTableLines(suppressed) {
 }
 export function renderMarkdown(report) {
     const lines = [];
-    lines.push("# Malicious Package Scan Report", "", `Repository: ${escapeMarkdownCell(repositoryLabel(report))}`, `Generated: ${report.generatedAt}`, `Scanned: ${formatCoverage(report)}`, `Advisory database: ${report.coverage.databaseUpdatedAt}`, "");
+    lines.push("# Malicious Package Scan Report", "", `Repository: ${escapeMarkdownCell(repositoryLabel(report))}`, `Generated: ${report.generatedAt}`, `Scanned: ${formatCoverage(report)}`, `Advisory database: ${report.coverage.databaseUpdatedAt}`, escapeMarkdownCell(scannerLine(report)), "");
     if (report.findings.length === 0 && report.suppressed.length === 0) {
         lines.push("## Scan Result", "", "✅ No malicious packages found.", "");
         return lines.join("\n");
@@ -336,7 +348,7 @@ export function renderHtml(report) {
 </head>
 <body>
   <h1>Malicious Package Scan Report</h1>
-  <p class="meta">Repository: ${escapeHtml(repositoryLabel(report))}<br>Generated: ${escapeHtml(report.generatedAt)}<br>Scanned: ${escapeHtml(formatCoverage(report))}<br>Advisory database: ${escapeHtml(report.coverage.databaseUpdatedAt)}</p>
+  <p class="meta">Repository: ${escapeHtml(repositoryLabel(report))}<br>Generated: ${escapeHtml(report.generatedAt)}<br>Scanned: ${escapeHtml(formatCoverage(report))}<br>Advisory database: ${escapeHtml(report.coverage.databaseUpdatedAt)}<br>${escapeHtml(scannerLine(report))}</p>
   ${isCleanScan
         ? renderCleanScanBanner()
         : `<h2>Findings (${report.findings.length})</h2>

@@ -32,6 +32,7 @@ Options:
   --output <basePath>   Write "<basePath>.<ext>" per format instead of printing to stdout
   --offline             Never attempt a network refresh of the OSV database
   --no-overrides        Ignore the config's overrides (strict CI: report every finding)
+  --no-download         Never download osv-scanner; fail (exit 3) if it isn't available
   --cache-ttl-hours <n> Refresh the OSV database when older than n hours (default: 4)
   --max-db-age-hours <n>
                         Fail when the OSV database is older than n hours (default: 72)
@@ -43,6 +44,15 @@ Exit codes:
   1  known-malicious packages found
   2  usage, config or scan error
   3  osv-scanner binary unavailable
+
+Environment:
+  OSV_SCANNER_PATH      Absolute path to your own osv-scanner (2.x, version-checked).
+                        Otherwise this tool's pinned, SHA-256-verified copy is used.
+  MPS_CACHE_DIR         Where the verified binary and advisory database are cached
+  MPS_OSV_MIRROR        https:// mirror of the osv-scanner GitHub releases
+  MPS_NO_DOWNLOAD=1     Same as --no-download
+  HTTPS_PROXY + NODE_USE_ENV_PROXY=1
+                        Download osv-scanner through a proxy (Node 22.21+ / 24+)
 `;
 
 type CliOptions = {
@@ -52,6 +62,7 @@ type CliOptions = {
   outputBasePath?: string;
   offline?: boolean;
   noOverrides: boolean;
+  noDownload: boolean;
   cacheTtlHours?: number;
   maxDatabaseAgeHours?: number;
 };
@@ -83,6 +94,7 @@ function parseArgs(argv: string[]): CliOptions {
   let outputBasePath: string | undefined;
   let offline: boolean | undefined;
   let noOverrides = false;
+  let noDownload = false;
   let cacheTtlHours: number | undefined;
   let maxDatabaseAgeHours: number | undefined;
   let configPath: string | undefined;
@@ -118,6 +130,9 @@ function parseArgs(argv: string[]): CliOptions {
       case "--no-overrides":
         noOverrides = true;
         break;
+      case "--no-download":
+        noDownload = true;
+        break;
       case "--cache-ttl-hours":
         cacheTtlHours = requireHours(argv, ++i, arg);
         break;
@@ -137,6 +152,7 @@ function parseArgs(argv: string[]): CliOptions {
     outputBasePath,
     offline,
     noOverrides,
+    noDownload,
     cacheTtlHours,
     maxDatabaseAgeHours,
   };
@@ -186,7 +202,11 @@ async function main(): Promise<void> {
       options.maxDatabaseAgeHours ?? fileConfig.maxDatabaseAgeHours,
   };
 
-  const report = await runScan({ rootDir: options.rootDir, config });
+  const report = await runScan({
+    rootDir: options.rootDir,
+    config,
+    allowDownload: !options.noDownload,
+  });
 
   for (const format of options.formats) {
     const rendered = RENDERERS[format](report);

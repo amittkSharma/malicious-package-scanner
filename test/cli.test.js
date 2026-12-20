@@ -4,7 +4,12 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { fakeScannerEnv, maliciousOutput } from "./helpers/fake-osv-scanner.js";
+import {
+  fakeCacheDir,
+  fakeScannerEnv,
+  maliciousOutput,
+  POSIX_ONLY,
+} from "./helpers/fake-osv-scanner.js";
 
 const CLI = path.join(import.meta.dirname, "..", "dist", "cli.js");
 const PACKAGE_VERSION = JSON.parse(
@@ -37,7 +42,7 @@ function rootWithOverride() {
   return rootDir;
 }
 
-test("cli: an override suppresses its advisory", () => {
+test("cli: an override suppresses its advisory", POSIX_ONLY, () => {
   const rootDir = rootWithOverride();
   const result = runCli(["--root", rootDir], maliciousOutput(rootDir));
   assert.equal(result.status, 0, result.stderr);
@@ -45,7 +50,7 @@ test("cli: an override suppresses its advisory", () => {
   assert.match(result.stdout, /1 suppressed by override:/);
 });
 
-test("cli: --no-overrides ignores the config's overrides", () => {
+test("cli: --no-overrides ignores the config's overrides", POSIX_ONLY, () => {
   const rootDir = rootWithOverride();
   const result = runCli(
     ["--root", rootDir, "--no-overrides"],
@@ -56,20 +61,24 @@ test("cli: --no-overrides ignores the config's overrides", () => {
   assert.equal(result.stdout.includes("suppressed by override"), false);
 });
 
-test("cli: --max-db-age-hours fails the scan when the advisory database is older", () => {
-  const rootDir = mkdtempSync(path.join(tmpdir(), "cli-root-"));
-  const result = runCli(
-    ["--root", rootDir, "--max-db-age-hours", "12"],
-    maliciousOutput(rootDir),
-    { databaseAgeHours: 13 },
-  );
-  assert.equal(result.status, 2);
-  assert.match(result.stderr, /advisory database is 13 hours old/);
-});
+test(
+  "cli: --max-db-age-hours fails the scan when the advisory database is older",
+  POSIX_ONLY,
+  () => {
+    const rootDir = mkdtempSync(path.join(tmpdir(), "cli-root-"));
+    const result = runCli(
+      ["--root", rootDir, "--max-db-age-hours", "12"],
+      maliciousOutput(rootDir),
+      { databaseAgeHours: 13 },
+    );
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /advisory database is 13 hours old/);
+  },
+);
 
 for (const flag of ["--max-db-age-hours", "--cache-ttl-hours"]) {
   for (const value of ["0", "-1", "Infinity", "abc"]) {
-    test(`cli: ${flag} ${value} is rejected`, () => {
+    test(`cli: ${flag} ${value} is rejected`, POSIX_ONLY, () => {
       const rootDir = mkdtempSync(path.join(tmpdir(), "cli-root-"));
       const result = runCli(
         ["--root", rootDir, flag, value],
@@ -81,25 +90,33 @@ for (const flag of ["--max-db-age-hours", "--cache-ttl-hours"]) {
   }
 }
 
-test("cli: default output is a human-readable summary on stdout", () => {
-  const rootDir = mkdtempSync(path.join(tmpdir(), "cli-root-"));
-  const result = runCli(["--root", rootDir], maliciousOutput(rootDir));
-  assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stdout, /✖ 1 known-malicious package found/);
-  assert.match(result.stdout, /What to do now:/);
-  assert.equal(result.stdout.trimStart().startsWith("{"), false);
-});
+test(
+  "cli: default output is a human-readable summary on stdout",
+  POSIX_ONLY,
+  () => {
+    const rootDir = mkdtempSync(path.join(tmpdir(), "cli-root-"));
+    const result = runCli(["--root", rootDir], maliciousOutput(rootDir));
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stdout, /✖ 1 known-malicious package found/);
+    assert.match(result.stdout, /What to do now:/);
+    assert.equal(result.stdout.trimStart().startsWith("{"), false);
+  },
+);
 
-test("cli: --format json still prints the machine-readable report", () => {
-  const rootDir = mkdtempSync(path.join(tmpdir(), "cli-root-"));
-  const result = runCli(
-    ["--root", rootDir, "--format", "json"],
-    maliciousOutput(rootDir),
-  );
-  const report = JSON.parse(result.stdout);
-  assert.equal(report.findings.length, 1);
-  assert.equal(report.toolVersion, PACKAGE_VERSION);
-});
+test(
+  "cli: --format json still prints the machine-readable report",
+  POSIX_ONLY,
+  () => {
+    const rootDir = mkdtempSync(path.join(tmpdir(), "cli-root-"));
+    const result = runCli(
+      ["--root", rootDir, "--format", "json"],
+      maliciousOutput(rootDir),
+    );
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.findings.length, 1);
+    assert.equal(report.toolVersion, PACKAGE_VERSION);
+  },
+);
 
 test("cli: --version prints the package version", () => {
   for (const flag of ["--version", "-v"]) {
@@ -111,19 +128,74 @@ test("cli: --version prints the package version", () => {
   }
 });
 
-test("cli: exit code 3 when no osv-scanner binary is available", () => {
-  const rootDir = mkdtempSync(path.join(tmpdir(), "cli-root-"));
-  const emptyDir = mkdtempSync(path.join(tmpdir(), "no-osv-"));
-  const result = spawnSync(
-    process.execPath,
-    [CLI, "--offline", "--root", rootDir],
-    {
-      encoding: "utf8",
-      env: { ...process.env, PATH: emptyDir, HOME: emptyDir },
-    },
-  );
-  assert.equal(result.status, 3, result.stderr);
-  assert.match(result.stderr, /osv-scanner was not found/);
+/** Environment with no osv-scanner anywhere: no OSV_SCANNER_PATH and an empty cache. */
+function envWithoutScanner(extra = {}) {
+  const env = { ...process.env, MPS_CACHE_DIR: fakeCacheDir(), ...extra };
+  delete env.OSV_SCANNER_PATH;
+  delete env.MPS_NO_DOWNLOAD;
+  return env;
+}
+
+for (const [description, args, expected] of [
+  ["--offline never downloads", ["--offline"], /offline mode is on/],
+  [
+    "--no-download never downloads",
+    ["--no-download"],
+    /downloading is turned off/,
+  ],
+]) {
+  test(`cli: exit code 3 when no osv-scanner is available and ${description}`, () => {
+    const rootDir = mkdtempSync(path.join(tmpdir(), "cli-root-"));
+    // A dead mirror: any download attempt would fail with a different message.
+    const env = envWithoutScanner({ MPS_OSV_MIRROR: "http://127.0.0.1:9" });
+    const result = spawnSync(
+      process.execPath,
+      [CLI, ...args, "--root", rootDir],
+      {
+        encoding: "utf8",
+        env,
+      },
+    );
+    assert.equal(result.status, 3, result.stderr);
+    assert.match(result.stderr, expected);
+    assert.match(result.stderr, /OSV_SCANNER_PATH/);
+  });
+}
+
+test(
+  "cli: reports which osv-scanner ran and how it was verified",
+  POSIX_ONLY,
+  () => {
+    const rootDir = mkdtempSync(path.join(tmpdir(), "cli-root-"));
+    const text = runCli(["--root", rootDir], maliciousOutput(rootDir));
+    assert.match(
+      text.stdout,
+      /osv-scanner 2\.6\.0 \(from OSV_SCANNER_PATH, not hash-verified\)/,
+    );
+    const json = runCli(
+      ["--root", rootDir, "--format", "json"],
+      maliciousOutput(rootDir),
+    );
+    assert.deepEqual(JSON.parse(json.stdout).osvScanner, {
+      version: "2.6.0",
+      source: "OSV_SCANNER_PATH",
+    });
+  },
+);
+
+test("cli: --help lists the environment variables", () => {
+  const result = spawnSync(process.execPath, [CLI, "--help"], {
+    encoding: "utf8",
+  });
+  for (const name of [
+    "OSV_SCANNER_PATH",
+    "MPS_CACHE_DIR",
+    "MPS_OSV_MIRROR",
+    "MPS_NO_DOWNLOAD",
+    "NODE_USE_ENV_PROXY",
+  ]) {
+    assert.match(result.stdout, new RegExp(name));
+  }
 });
 
 test("cli: --help documents the exit codes", () => {
@@ -136,7 +208,7 @@ test("cli: --help documents the exit codes", () => {
   );
 });
 
-test("cli: --output creates missing directories", () => {
+test("cli: --output creates missing directories", POSIX_ONLY, () => {
   const rootDir = mkdtempSync(path.join(tmpdir(), "cli-root-"));
   const base = path.join(rootDir, "reports", "nested", "scan");
   const result = runCli(

@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { applyOverrides } from "./apply-overrides.js";
 import { discoverWorkspaceProjects } from "./discover-workspaces.js";
+import { resolveOsvScanner } from "./osv-binary.js";
 import { databasePath, HOUR_MS, resolveCacheDir } from "./osv-cache.js";
 import { parseNpmLockfileGraph } from "./parse-npm-lockfile.js";
 import { parsePnpmLockfileGraph } from "./parse-pnpm-lockfile.js";
@@ -54,6 +55,9 @@ function loadGraph(
 export type RunScanOptions = {
   rootDir: string;
   config: Required<ScannerConfig>;
+  /** Download the pinned osv-scanner on first use if it isn't cached (default true). Never
+   * happens in offline mode, or when MPS_NO_DOWNLOAD=1 is set. */
+  allowDownload?: boolean;
 };
 
 function readPackageJsonField(
@@ -136,8 +140,21 @@ function toCoverage(
  * lockfile and reused across all matches found in it. */
 export async function runScan(options: RunScanOptions): Promise<ScanReport> {
   const { config } = options;
+  if (!existsSync(options.rootDir)) {
+    throw new Error(`Directory not found: ${options.rootDir}`);
+  }
+  const scanner = await resolveOsvScanner(
+    config.offline
+      ? {
+          allowDownload: false,
+          noDownloadReason:
+            'offline mode is on (--offline or "offline": true in the config)',
+        }
+      : { allowDownload: options.allowDownload ?? true },
+  );
   const { matches, lockfiles, databaseUpdatedAt } = runOsvScan({
     rootDir: options.rootDir,
+    scannerPath: scanner.path,
     // Refresh early enough that an online scan never trips its own age limit.
     cacheTtlHours: Math.min(config.cacheTtlHours, config.maxDatabaseAgeHours),
     offline: config.offline,
@@ -192,6 +209,7 @@ export async function runScan(options: RunScanOptions): Promise<ScanReport> {
   return {
     generatedAt: new Date().toISOString(),
     toolVersion: TOOL_VERSION,
+    osvScanner: { version: scanner.version, source: scanner.source },
     repository: resolveRepositoryName(options.rootDir),
     projectVersions: resolveProjectVersions(
       options.rootDir,

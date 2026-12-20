@@ -6,7 +6,7 @@ const MALICIOUS_ID_PREFIX = "MAL-";
  * carries much more per vulnerability, e.g. full `affected` ranges/evidence, that this rule has
  * no use for). Verified against a real `osv-scanner` v2.6.0 run, not guessed from docs. */
 type OsvScanOutput = {
-  results?: {
+  results: {
     source?: { path?: string };
     packages?: {
       package?: { name?: string; version?: string };
@@ -30,11 +30,11 @@ export type OsvScanResult = {
  * cares about the MAL- ones; anything else is a regular vulnerability finding, out of scope
  * here. */
 export function parseOsvOutput(rawJson: string): OsvScanResult {
-  const parsed = JSON.parse(rawJson) as OsvScanOutput;
+  const parsed = parseScanOutput(rawJson);
   const matches: RawMaliciousMatch[] = [];
   const lockfiles: ScannedLockfile[] = [];
 
-  for (const result of parsed.results ?? []) {
+  for (const result of parsed.results) {
     const lockfilePath = result.source?.path ?? "";
     lockfiles.push({
       path: lockfilePath,
@@ -64,4 +64,22 @@ export function parseOsvOutput(rawJson: string): OsvScanResult {
   }
 
   return { matches, lockfiles };
+}
+
+/** A format this tool doesn't understand must never be read as "no findings". */
+function parseScanOutput(rawJson: string): OsvScanOutput {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error(
+      `Unexpected osv-scanner output: not JSON (starts with ${JSON.stringify(rawJson.slice(0, 80))}).`,
+    );
+  }
+  if (!Array.isArray((parsed as Partial<OsvScanOutput> | null)?.results)) {
+    throw new Error(
+      `Unexpected osv-scanner output: no "results" list. Is this a supported osv-scanner version?`,
+    );
+  }
+  return parsed as OsvScanOutput;
 }

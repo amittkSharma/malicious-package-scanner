@@ -7,6 +7,7 @@ import { detectPackageManager, runScan, toFindings } from "../dist/scan.js";
 import {
   maliciousOutput,
   osvResult,
+  POSIX_ONLY,
   withFakeOsvScanner,
 } from "./helpers/fake-osv-scanner.js";
 
@@ -109,76 +110,109 @@ const OFFLINE_CONFIG = {
   offline: true,
 };
 
-test("runScan: a MAL- match from a lockfile type without a graph parser is reported, not dropped", async () => {
-  const rootDir = mkdtempSync(path.join(tmpdir(), "scan-root-"));
-  await withFakeOsvScanner(maliciousOutput(rootDir), async () => {
-    const report = await runScan({ rootDir, config: OFFLINE_CONFIG });
-    assert.equal(report.findings.length, 1);
-    assert.equal(report.findings[0].dependency, "unsafe-malicious-package");
-    assert.equal(report.findings[0].packageManager, "unknown");
-    assert.equal(report.findings[0].dependencyType, "unknown");
-  });
-});
-
-test("runScan: report records which lockfiles were scanned and how many packages each held", async () => {
-  const rootDir = mkdtempSync(path.join(tmpdir(), "scan-root-"));
-  const output = {
-    results: [
-      osvResult(path.join(rootDir, "package-lock.json"), [
-        { package: { name: "a", version: "1.0.0" } },
-        { package: { name: "b", version: "2.0.0" } },
-      ]),
-    ],
-  };
-  await withFakeOsvScanner(output, async () => {
-    const report = await runScan({ rootDir, config: OFFLINE_CONFIG });
-    const { databaseUpdatedAt, ...counts } = report.coverage;
-    assert.deepEqual(counts, {
-      packageCount: 2,
-      lockfiles: [{ path: "package-lock.json", packageCount: 2 }],
+test(
+  "runScan: a MAL- match from a lockfile type without a graph parser is reported, not dropped",
+  POSIX_ONLY,
+  async () => {
+    const rootDir = mkdtempSync(path.join(tmpdir(), "scan-root-"));
+    await withFakeOsvScanner(maliciousOutput(rootDir), async () => {
+      const report = await runScan({ rootDir, config: OFFLINE_CONFIG });
+      assert.equal(report.findings.length, 1);
+      assert.equal(report.findings[0].dependency, "unsafe-malicious-package");
+      assert.equal(report.findings[0].packageManager, "unknown");
+      assert.equal(report.findings[0].dependencyType, "unknown");
     });
-    const ageMs = Date.now() - Date.parse(databaseUpdatedAt);
-    assert.ok(ageMs >= 0 && ageMs < 60_000, databaseUpdatedAt);
-  });
-});
+  },
+);
 
-test("runScan: zero scanned packages fails instead of reporting a clean result", async () => {
-  const rootDir = mkdtempSync(path.join(tmpdir(), "scan-root-"));
-  const output = {
-    results: [osvResult(path.join(rootDir, "package-lock.json"), [])],
-  };
-  await withFakeOsvScanner(output, async () => {
-    await assert.rejects(
-      runScan({ rootDir, config: OFFLINE_CONFIG }),
-      /0 packages/,
+test(
+  "runScan: report records which lockfiles were scanned and how many packages each held",
+  POSIX_ONLY,
+  async () => {
+    const rootDir = mkdtempSync(path.join(tmpdir(), "scan-root-"));
+    const output = {
+      results: [
+        osvResult(path.join(rootDir, "package-lock.json"), [
+          { package: { name: "a", version: "1.0.0" } },
+          { package: { name: "b", version: "2.0.0" } },
+        ]),
+      ],
+    };
+    await withFakeOsvScanner(output, async () => {
+      const report = await runScan({ rootDir, config: OFFLINE_CONFIG });
+      const { databaseUpdatedAt, ...counts } = report.coverage;
+      assert.deepEqual(counts, {
+        packageCount: 2,
+        lockfiles: [{ path: "package-lock.json", packageCount: 2 }],
+      });
+      const ageMs = Date.now() - Date.parse(databaseUpdatedAt);
+      assert.ok(ageMs >= 0 && ageMs < 60_000, databaseUpdatedAt);
+    });
+  },
+);
+
+test(
+  "runScan: zero scanned packages fails instead of reporting a clean result",
+  POSIX_ONLY,
+  async () => {
+    const rootDir = mkdtempSync(path.join(tmpdir(), "scan-root-"));
+    const output = {
+      results: [osvResult(path.join(rootDir, "package-lock.json"), [])],
+    };
+    await withFakeOsvScanner(output, async () => {
+      await assert.rejects(
+        runScan({ rootDir, config: OFFLINE_CONFIG }),
+        /0 packages/,
+      );
+    });
+  },
+);
+
+test(
+  "runScan: an advisory database older than maxDatabaseAgeHours fails the scan",
+  POSIX_ONLY,
+  async () => {
+    const rootDir = mkdtempSync(path.join(tmpdir(), "scan-root-"));
+    await withFakeOsvScanner(
+      maliciousOutput(rootDir),
+      async () => {
+        await assert.rejects(
+          runScan({ rootDir, config: OFFLINE_CONFIG }),
+          /advisory database is 100 hours old .* older than the 72-hour limit/,
+        );
+      },
+      { databaseAgeHours: 100 },
     );
-  });
-});
+  },
+);
 
-test("runScan: an advisory database older than maxDatabaseAgeHours fails the scan", async () => {
-  const rootDir = mkdtempSync(path.join(tmpdir(), "scan-root-"));
-  await withFakeOsvScanner(
-    maliciousOutput(rootDir),
-    async () => {
-      await assert.rejects(
-        runScan({ rootDir, config: OFFLINE_CONFIG }),
-        /advisory database is 100 hours old .* older than the 72-hour limit/,
-      );
-    },
-    { databaseAgeHours: 100 },
-  );
-});
+test(
+  "runScan: a missing advisory database fails the scan instead of passing unverified",
+  POSIX_ONLY,
+  async () => {
+    const rootDir = mkdtempSync(path.join(tmpdir(), "scan-root-"));
+    await withFakeOsvScanner(
+      maliciousOutput(rootDir),
+      async () => {
+        await assert.rejects(
+          runScan({ rootDir, config: OFFLINE_CONFIG }),
+          /No OSV advisory database found/,
+        );
+      },
+      { databaseAgeHours: null },
+    );
+  },
+);
 
-test("runScan: a missing advisory database fails the scan instead of passing unverified", async () => {
-  const rootDir = mkdtempSync(path.join(tmpdir(), "scan-root-"));
-  await withFakeOsvScanner(
-    maliciousOutput(rootDir),
-    async () => {
-      await assert.rejects(
-        runScan({ rootDir, config: OFFLINE_CONFIG }),
-        /No OSV advisory database found/,
-      );
-    },
-    { databaseAgeHours: null },
+test("runScan: a nonexistent root fails fast, before any osv-scanner work", async () => {
+  await assert.rejects(
+    runScan({
+      rootDir: path.join(
+        tmpdir(),
+        "malicious-package-scanner-nonexistent-root",
+      ),
+      config: OFFLINE_CONFIG,
+    }),
+    /Directory not found: .*malicious-package-scanner-nonexistent-root/,
   );
 });

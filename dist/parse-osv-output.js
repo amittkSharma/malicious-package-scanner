@@ -4,10 +4,10 @@ const MALICIOUS_ID_PREFIX = "MAL-";
  * cares about the MAL- ones; anything else is a regular vulnerability finding, out of scope
  * here. */
 export function parseOsvOutput(rawJson) {
-    const parsed = JSON.parse(rawJson);
+    const parsed = parseScanOutput(rawJson);
     const matches = [];
     const lockfiles = [];
-    for (const result of parsed.results ?? []) {
+    for (const result of parsed.results) {
         const lockfilePath = result.source?.path ?? "";
         lockfiles.push({
             path: lockfilePath,
@@ -35,4 +35,18 @@ export function parseOsvOutput(rawJson) {
         }
     }
     return { matches, lockfiles };
+}
+/** A format this tool doesn't understand must never be read as "no findings". */
+function parseScanOutput(rawJson) {
+    let parsed;
+    try {
+        parsed = JSON.parse(rawJson);
+    }
+    catch {
+        throw new Error(`Unexpected osv-scanner output: not JSON (starts with ${JSON.stringify(rawJson.slice(0, 80))}).`);
+    }
+    if (!Array.isArray(parsed?.results)) {
+        throw new Error(`Unexpected osv-scanner output: no "results" list. Is this a supported osv-scanner version?`);
+    }
+    return parsed;
 }

@@ -1,9 +1,12 @@
-/** We pin osv-scanner's cache location ourselves (via OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY)
+/** Everything this tool caches (the verified osv-scanner binary and the advisory database) lives
+ * under one directory: MPS_CACHE_DIR if set, otherwise the platform's per-user cache location. */
+export declare function cacheRoot(env?: NodeJS.ProcessEnv): string;
+/** We pin osv-scanner's database location ourselves (via OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY)
  * instead of relying on its own default-resolution logic (a Go os.UserCacheDir()/TempDir()
  * fallback chain) — reimplementing that resolution here just to find the same file would be
  * fragile, platform-specific duplication for no benefit. Pinning it means our TTL check always
  * knows exactly where to look. */
-export declare function resolveCacheDir(overrideDir?: string): string;
+export declare function resolveCacheDir(): string;
 export declare const HOUR_MS: number;
 /** Verified against a real osv-scanner v2.6.0 run — it nests its own internal "osv-scalibr"
  * component name under whatever directory we hand it, so the real path is one level deeper than

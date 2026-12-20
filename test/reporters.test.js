@@ -35,6 +35,8 @@ const REPORT = {
   generatedAt: "2026-09-27T00:00:00.000Z",
   repository: "example-repo",
   projectVersions: { ".": "1.0.0", "packages/api": "2.3.0" },
+  toolVersion: "1.0.0",
+  osvScanner: { version: "2.6.0", source: "pinned" },
   coverage: {
     databaseUpdatedAt: "2026-09-26T22:00:00.000Z",
     packageCount: 203,
@@ -57,6 +59,8 @@ const EMPTY_REPORT = {
   generatedAt: "2026-09-27T00:00:00.000Z",
   repository: "example-repo",
   projectVersions: { ".": "0.1.0" },
+  toolVersion: "1.0.0",
+  osvScanner: { version: "2.6.0", source: "pinned" },
   coverage: {
     databaseUpdatedAt: "2026-09-26T22:00:00.000Z",
     packageCount: 1,
@@ -146,6 +150,8 @@ const SINGLE_WORKSPACE_REPORT = {
   generatedAt: "2026-09-27T00:00:00.000Z",
   repository: "example-repo",
   projectVersions: { ".": "1.0.0" },
+  toolVersion: REPORT.toolVersion,
+  osvScanner: REPORT.osvScanner,
   coverage: REPORT.coverage,
   findings: [DIRECT_FINDING, { ...TRANSITIVE_FINDING, workspace: "." }],
   suppressed: [],
@@ -245,7 +251,7 @@ test("renderMarkdown and renderHtml: header states when the advisory database wa
   );
   assert.match(
     renderHtml(REPORT),
-    /Advisory database: 2026-09-26T22:00:00\.000Z<\/p>/,
+    /Advisory database: 2026-09-26T22:00:00\.000Z<br>/,
   );
 });
 
@@ -319,4 +325,20 @@ test("renderMarkdown and renderHtml: remediation steps appear only when there ar
   assert.match(renderHtml(REPORT), /<h2>What to do now<\/h2>\s*<ol>/);
   assert.equal(renderMarkdown(EMPTY_REPORT).includes("What to do now"), false);
   assert.equal(renderHtml(EMPTY_REPORT).includes("What to do now"), false);
+});
+
+test("every format says which osv-scanner ran and how it was verified", () => {
+  const pinned = "osv-scanner 2.6.0 (pinned, SHA-256 verified)";
+  assert.ok(renderText(REPORT).includes(pinned));
+  assert.ok(renderMarkdown(REPORT).includes(`Scanner: ${pinned}`));
+  assert.ok(renderHtml(REPORT).includes(`Scanner: ${pinned}`));
+  const custom = renderText({
+    ...REPORT,
+    osvScanner: { version: "2.7.1", source: "OSV_SCANNER_PATH" },
+  });
+  assert.ok(
+    custom.includes(
+      "osv-scanner 2.7.1 (from OSV_SCANNER_PATH, not hash-verified)",
+    ),
+  );
 });

@@ -37,7 +37,6 @@
   },
   "files": [
     "dist",
-    "scripts",
     "README.md",
     "LICENSE"
   ],
@@ -46,7 +45,6 @@
     "bump": "commit-and-tag-version --dry-run | grep -q \"^[*-] \" && commit-and-tag-version || echo \"No changes\"",
     "lint": "biome check",
     "lint:fix": "biome check --write",
-    "postinstall": "node scripts/postinstall.cjs",
     "prepublishOnly": "npm run build && npm test",
     "test": "npm run build && node --test test/*.test.js",
     "types": "tsc --noEmit"

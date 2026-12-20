@@ -34,6 +34,13 @@ export type ScanReport = {
     generatedAt: string;
     /** Version of this tool that produced the report. */
     toolVersion: string;
+    /** The osv-scanner that ran. "pinned": this tool's own download, SHA-256 verified against the
+     * hash pinned in the package on every run. "OSV_SCANNER_PATH": the user's binary, checked for
+     * a supported version only. */
+    osvScanner: {
+        version: string;
+        source: "pinned" | "OSV_SCANNER_PATH";
+    };
     /** Scanned repo's name — from its root package.json "name" field, or the directory's own
      * name if that's missing. Lets a report be identified on its own, without needing the
      * --root path it was generated from. */

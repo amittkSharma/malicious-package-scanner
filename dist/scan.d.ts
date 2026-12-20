@@ -3,6 +3,9 @@ export declare function detectPackageManager(lockfilePath: string): PackageManag
 export type RunScanOptions = {
     rootDir: string;
     config: Required<ScannerConfig>;
+    /** Download the pinned osv-scanner on first use if it isn't cached (default true). Never
+     * happens in offline mode, or when MPS_NO_DOWNLOAD=1 is set. */
+    allowDownload?: boolean;
 };
 /** One osv-scanner pass over the whole rootDir, then per-lockfile graph enrichment
  * (direct/transitive/depth/path), then override filtering. Graphs are built once per

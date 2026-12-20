@@ -5,14 +5,24 @@ import path from "node:path";
  * OSV.dev only maintains one "npm" ecosystem database regardless of which lockfile format a
  * project uses — one cache, one TTL check, shared across all three. */
 const OSV_ECOSYSTEM = "npm";
-/** We pin osv-scanner's cache location ourselves (via OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY)
+/** Everything this tool caches (the verified osv-scanner binary and the advisory database) lives
+ * under one directory: MPS_CACHE_DIR if set, otherwise the platform's per-user cache location. */
+export function cacheRoot(env = process.env) {
+    if (env.MPS_CACHE_DIR) {
+        return path.resolve(env.MPS_CACHE_DIR);
+    }
+    const base = process.platform === "win32"
+        ? (env.LOCALAPPDATA ?? path.join(homedir(), "AppData", "Local"))
+        : (env.XDG_CACHE_HOME ?? path.join(homedir(), ".cache"));
+    return path.join(base, "malicious-package-scanner");
+}
+/** We pin osv-scanner's database location ourselves (via OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY)
  * instead of relying on its own default-resolution logic (a Go os.UserCacheDir()/TempDir()
  * fallback chain) — reimplementing that resolution here just to find the same file would be
  * fragile, platform-specific duplication for no benefit. Pinning it means our TTL check always
  * knows exactly where to look. */
-export function resolveCacheDir(overrideDir) {
-    return (overrideDir ??
-        path.join(homedir(), ".cache", "malicious-package-scanner", "osv-db"));
+export function resolveCacheDir() {
+    return path.join(cacheRoot(), "osv-db");
 }
 export const HOUR_MS = 60 * 60 * 1000;
 /** Verified against a real osv-scanner v2.6.0 run — it nests its own internal "osv-scalibr"

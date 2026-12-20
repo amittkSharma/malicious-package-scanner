@@ -1,16 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { resolveOsvScannerCommand } from "./osv-binary.js";
 import { databaseUpdatedAt, isCacheStale, resolveCacheDir, } from "./osv-cache.js";
 import { parseOsvOutput } from "./parse-osv-output.js";
-/** osv-scanner exits 1 when it finds vulnerabilities (that's the whole point — CI should fail),
- * and non-1/0 for actual execution errors. execFileSync throws on any non-zero exit, so both
- * cases arrive as a caught error; only exit 1 is "findings, not a failure." */
 export function runOsvScan(options) {
-    if (!existsSync(options.rootDir)) {
-        throw new Error(`Directory not found: ${options.rootDir}`);
-    }
-    const command = resolveOsvScannerCommand();
     const cacheDir = resolveCacheDir();
     const stale = isCacheStale(cacheDir, options.cacheTtlHours);
     const args = [
@@ -30,12 +21,15 @@ export function runOsvScan(options) {
     if (stale && !options.offline) {
         args.push("--download-offline-databases");
     }
-    const stdout = runAllowingFindingsExit(command, args, cacheDir, options.rootDir);
+    const stdout = runAllowingFindingsExit(options.scannerPath, args, cacheDir, options.rootDir);
     return {
         ...parseOsvOutput(stdout),
         databaseUpdatedAt: databaseUpdatedAt(cacheDir),
     };
 }
+/** osv-scanner's documented exit codes (confirmed on v2.6.0): 0 nothing found, 1 vulnerabilities
+ * found (stdout still carries the full report), 128 no packages found, 127 any other error.
+ * execFileSync throws on any non-zero exit, so every case but 0 arrives as a caught error. */
 function runAllowingFindingsExit(command, args, cacheDir, rootDir) {
     try {
         return execFileSync(command, args, {
@@ -52,9 +46,9 @@ function runAllowingFindingsExit(command, args, cacheDir, rootDir) {
         if (execError.status === 1 && execError.stdout) {
             return execError.stdout;
         }
-        if (execError.stderr?.includes("No package sources found")) {
-            throw new Error(`No supported lockfile (package-lock.json, yarn.lock, or pnpm-lock.yaml) found under ${rootDir}. Run this from your project or monorepo root.`);
+        if (execError.status === 128) {
+            throw new Error(`osv-scanner found no lockfile with packages under ${rootDir} (exit 128). Run this from your project or monorepo root, and make sure the lockfile lists your dependencies.`);
         }
-        throw new Error(`osv-scanner failed (exit ${execError.status ?? "unknown"}): ${execError.stderr ?? String(error)}`);
+        throw new Error(`osv-scanner failed (exit ${execError.status ?? "unknown"}): ${execError.stderr?.trim() || String(error)}`);
     }
 }

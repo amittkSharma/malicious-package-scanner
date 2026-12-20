@@ -61,8 +61,8 @@ test("counts every scanned package per lockfile, not just the flagged ones", () 
   ]);
 });
 
-test("no results: no matches and no lockfiles, no throw", () => {
-  assert.deepEqual(parseOsvOutput(JSON.stringify({})), {
+test("an empty results list: no matches and no lockfiles", () => {
+  assert.deepEqual(parseOsvOutput(JSON.stringify({ results: [] })), {
     matches: [],
     lockfiles: [],
   });

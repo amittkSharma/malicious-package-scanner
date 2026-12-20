@@ -8,55 +8,94 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-/** Creates a directory holding a stand-in for osv-scanner. Like the real v2.6.0 binary, it only
- * lists every scanned package when called with --all-packages; without it a clean scan prints no
- * results at all. Returns the directory, to be put first on PATH. */
-export function fakeOsvScannerDir(osvOutput) {
-  const binDir = mkdtempSync(path.join(tmpdir(), "fake-osv-"));
-  const outputFile = path.join(binDir, "output.json");
-  writeFileSync(outputFile, JSON.stringify(osvOutput));
-  const script = path.join(binDir, "osv-scanner");
+/** The fake osv-scanner is a /bin/sh script, and Node won't run .cmd/.bat files without a shell,
+ * so tests using it are skipped on Windows. Windows is covered by the resolver/download unit tests
+ * and the real end-to-end test instead. */
+export const POSIX_ONLY = {
+  skip:
+    process.platform === "win32" && "the fake osv-scanner is a POSIX script",
+};
+
+/** Writes a stand-in for osv-scanner and returns its absolute path. Like the real v2.6.0 binary,
+ * it only lists every scanned package when called with --all-packages; without it a clean scan
+ * prints no results at all. `output` may be an object (written as JSON) or a raw string. */
+export function fakeOsvScanner({
+  output = { results: [] },
+  exitCode = 0,
+  version = "2.6.0",
+} = {}) {
+  const dir = mkdtempSync(path.join(tmpdir(), "fake-osv-"));
+  const outputFile = path.join(dir, "output.json");
+  writeFileSync(
+    outputFile,
+    typeof output === "string" ? output : JSON.stringify(output),
+  );
+  const script = path.join(dir, "osv-scanner");
   writeFileSync(
     script,
-    `#!/bin/sh\ncase " $* " in *" --all-packages "*) cat "${outputFile}";; *) echo '{"results":[]}';; esac\n`,
+    `#!/bin/sh
+case " $* " in
+  *" --version "*) echo "osv-scanner version: ${version}" ;;
+  *" --all-packages "*) cat "${outputFile}"; exit ${exitCode} ;;
+  *) echo '{"results":[]}' ;;
+esac
+`,
   );
   chmodSync(script, 0o755);
-  return binDir;
+  return script;
 }
 
-/** Environment for a scan against the fake osv-scanner, with HOME pointed at a temp directory so
- * the advisory-database cache never touches the real one. `databaseAgeHours` sets how old the
- * cached database looks; null means there is no cached database at all. */
-export function fakeScannerEnv(osvOutput, { databaseAgeHours = 0 } = {}) {
-  const home = mkdtempSync(path.join(tmpdir(), "fake-home-"));
+/** A temporary cache directory, optionally holding an advisory database of the given age (null
+ * means no database at all). */
+export function fakeCacheDir({ databaseAgeHours = 0 } = {}) {
+  const cacheDir = mkdtempSync(path.join(tmpdir(), "fake-cache-"));
   if (databaseAgeHours !== null) {
-    const dbDir = path.join(
-      home,
-      ".cache",
-      "malicious-package-scanner",
-      "osv-db",
-      "osv-scalibr",
-      "npm",
-    );
+    const dbDir = path.join(cacheDir, "osv-db", "osv-scalibr", "npm");
     mkdirSync(dbDir, { recursive: true });
     const dbFile = path.join(dbDir, "all.zip");
     writeFileSync(dbFile, "");
     const updatedAt = new Date(Date.now() - databaseAgeHours * 3_600_000);
     utimesSync(dbFile, updatedAt, updatedAt);
   }
-  const binDir = fakeOsvScannerDir(osvOutput);
-  return { PATH: `${binDir}${path.delimiter}${process.env.PATH}`, HOME: home };
+  return cacheDir;
 }
 
-/** Runs fn with fakeScannerEnv applied to this process. */
-export async function withFakeOsvScanner(osvOutput, fn, options) {
-  const original = { PATH: process.env.PATH, HOME: process.env.HOME };
-  Object.assign(process.env, fakeScannerEnv(osvOutput, options));
+/** Environment for a scan against the fake osv-scanner and a temporary cache, so tests never
+ * touch the real cache or download anything. */
+export function fakeScannerEnv(
+  osvOutput,
+  { databaseAgeHours = 0, exitCode, version } = {},
+) {
+  return {
+    OSV_SCANNER_PATH: fakeOsvScanner({ output: osvOutput, exitCode, version }),
+    MPS_CACHE_DIR: fakeCacheDir({ databaseAgeHours }),
+  };
+}
+
+/** Runs fn with the given variables set on process.env (undefined deletes), then restores them. */
+export async function withEnv(vars, fn) {
+  const original = Object.fromEntries(
+    Object.keys(vars).map((key) => [key, process.env[key]]),
+  );
+  const apply = (values) => {
+    for (const [key, value] of Object.entries(values)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+  };
+  apply(vars);
   try {
     return await fn();
   } finally {
-    Object.assign(process.env, original);
+    apply(original);
   }
+}
+
+export function withFakeOsvScanner(osvOutput, fn, options) {
+  return withEnv(fakeScannerEnv(osvOutput, options), fn);
 }
 
 export function osvResult(lockfilePath, packages) {

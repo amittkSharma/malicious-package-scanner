@@ -49,6 +49,19 @@ function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
+/** Which osv-scanner ran and how far it can be trusted, e.g.
+ * "osv-scanner 2.6.0 (pinned, SHA-256 verified)". */
+function formatScanner(report: ScanReport): string {
+  const { version, source } = report.osvScanner;
+  return source === "pinned"
+    ? `osv-scanner ${version} (pinned, SHA-256 verified)`
+    : `osv-scanner ${version} (from OSV_SCANNER_PATH, not hash-verified)`;
+}
+
+function scannerLine(report: ScanReport): string {
+  return `Scanner: ${formatScanner(report)}, malicious-package-scanner ${report.toolVersion}`;
+}
+
 /** "203 packages in 1 lockfile": what was actually checked, so a clean result can be told
  * apart from a scan that covered nothing. */
 export function formatCoverage(report: ScanReport): string {
@@ -83,6 +96,7 @@ export function renderText(report: ScanReport): string {
   const lines = [
     `Malicious package scan: ${repositoryLabel(report)}`,
     `Scanned ${formatCoverage(report)} against the OSV advisory database from ${report.coverage.databaseUpdatedAt}.`,
+    scannerLine(report),
     "",
   ];
   if (findings.length === 0) {
@@ -206,6 +220,7 @@ export function renderMarkdown(report: ScanReport): string {
     `Generated: ${report.generatedAt}`,
     `Scanned: ${formatCoverage(report)}`,
     `Advisory database: ${report.coverage.databaseUpdatedAt}`,
+    escapeMarkdownCell(scannerLine(report)),
     "",
   );
 
@@ -436,7 +451,7 @@ export function renderHtml(report: ScanReport): string {
 </head>
 <body>
   <h1>Malicious Package Scan Report</h1>
-  <p class="meta">Repository: ${escapeHtml(repositoryLabel(report))}<br>Generated: ${escapeHtml(report.generatedAt)}<br>Scanned: ${escapeHtml(formatCoverage(report))}<br>Advisory database: ${escapeHtml(report.coverage.databaseUpdatedAt)}</p>
+  <p class="meta">Repository: ${escapeHtml(repositoryLabel(report))}<br>Generated: ${escapeHtml(report.generatedAt)}<br>Scanned: ${escapeHtml(formatCoverage(report))}<br>Advisory database: ${escapeHtml(report.coverage.databaseUpdatedAt)}<br>${escapeHtml(scannerLine(report))}</p>
   ${
     isCleanScan
       ? renderCleanScanBanner()
