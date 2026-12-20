@@ -43,6 +43,7 @@ Version 1.0 also changes a few defaults. Check these when upgrading:
 - **The default output** is a readable text summary. Add `--format json` if a script reads the output.
 - **Advisory data** refreshes every 4 hours instead of every 24, and a scan fails if that data is more than 72 hours old.
 - **The report** no longer looks up publisher details (author, repository, contact) on the npm registry, and no longer shows licenses.
+- **The `packageManagers` config key is gone.** Every lockfile is always checked; leaving a package manager out used to hide its findings. Remove the key from your config.
 - **Installing runs no scripts.** The scan engine is downloaded on the first scan instead, and an `osv-scanner` on your `PATH` is no longer used. To use your own copy, set `OSV_SCANNER_PATH`.
 
 ## Everyday use
@@ -207,6 +208,34 @@ Sometimes a flagged package is a false positive, or your team has already review
 - The config file is checked strictly: a typo, a missing field or an invalid date stops the scan with an error that names the problem, instead of being silently ignored.
 - Anyone who can edit this file can suppress a finding. Protect it like code: for example, require security-team review for it with a `CODEOWNERS` entry, and use `--no-overrides` in CI where no exceptions should apply.
 
+### All config file settings
+
+| Key | Default | Meaning |
+|---|---|---|
+| `overrides` | `[]` | Reviewed advisories to suppress, as above |
+| `offline` | `false` | Same as `--offline` |
+| `cacheTtlHours` | `4` | Same as `--cache-ttl-hours` |
+| `maxDatabaseAgeHours` | `72` | Same as `--max-db-age-hours` |
+
+Command-line flags win over the config file. Use `--config <path>` to load a config file from somewhere else.
+
+## Using it from code
+
+The package also exports the scanner for Node.js scripts:
+
+```js
+import { loadConfig, renderText, runScan } from "@amittksharma/malicious-package-scanner";
+
+const report = await runScan({
+  rootDir: ".",
+  config: loadConfig("malicious-package-scanner.config.json"),
+});
+console.log(renderText(report));
+process.exitCode = report.findings.length > 0 ? 1 : 0;
+```
+
+`loadConfig` returns the defaults when the file doesn't exist. `renderJson`, `renderMarkdown` and `renderHtml` are exported too, along with the TypeScript types for the report.
+
 ## A few things worth knowing
 
 - Works with **npm**, **yarn** (both Yarn 1 and Yarn 2+), and **pnpm** projects — it detects which one you're using automatically.
@@ -223,3 +252,14 @@ malicious-package-scanner --help
 ```
 
 Check which version you have with `malicious-package-scanner --version`.
+
+## Development
+
+```bash
+npm ci
+npm test          # builds into dist/, then runs the tests
+npm run lint      # Biome lint and format check
+MPS_E2E=1 npm test  # also runs the end-to-end test against the real osv-scanner (downloads about 250 MB)
+```
+
+The build output (`dist/`) isn't committed; `npm publish` rebuilds and tests first. To move to a new osv-scanner release, run `node scripts/update-osv-pin.mjs <version>`. It needs [`slsa-verifier`](https://github.com/slsa-framework/slsa-verifier), and it refuses any release file whose provenance doesn't verify.

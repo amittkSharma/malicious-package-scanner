@@ -191,3 +191,48 @@ All three cases exited 1 before and after. The unmodified repositories still sca
 | Item | Detail | Where it gets addressed |
 |---|---|---|
 | Older lockfile formats | npm lockfile v1 (D3) and pnpm lockfiles older than v9, i.e. pnpm 8 and earlier (D2), still report type "unknown" (now with the explanation). Neither appeared in the real-world test. | Phase 5 (D2, D3) |
+
+## Code cleanup (KISS, DRY, YAGNI, Rule of Three, separation of concerns)
+
+_Branch: `chore/code-cleanup` · Completed: 20 December 2026_
+
+**Goal:** remove unneeded files, code and comments, and repeated logic, before 1.0.0 is published.
+
+**Method:** one commit per change. Behaviour changes test-first; pure refactors checked by the full suite plus a byte-for-byte comparison of old and new report output. Final state: **147 tests pass, 1 skipped** (opt-in e2e), `biome check` clean with no notices.
+
+### Flaw found during the cleanup
+
+| ID | Severity | Flaw | Fix | Files | Tests |
+|---|---|---|---|---|---|
+| Undocumented `packageManagers` option | High | Setting `"packageManagers": ["npm"]` silently dropped every malicious match from `yarn.lock` and `pnpm-lock.yaml`, while those packages still counted as scanned, so the report looked clean. Same class of flaw as A1. | Option removed (YAGNI: undocumented, and no safe use). The key is now rejected as unknown, and the README migration notes say so. | `src/config.ts`, `src/types.ts`, `src/scan.ts` | `loadConfig: rejects the removed packageManagers key` |
+| "2 suppresseds" | Low | The HTML project header added "s" to "suppressed". | Each table section has its own count label. | `src/reporters.ts` | `renderHtml: project section counts read naturally` |
+
+### Simplifications
+
+| Principle | Before | After | Files |
+|---|---|---|---|
+| Use the standard library (KISS) | About 70 lines of hand-written argument parsing. | `node:util` `parseArgs` in strict mode. Unknown options, missing values and stray arguments exit 2 with a pointer to `--help`; new tests cover them. A negative hours value must be written `--cache-ttl-hours=-1` to reach the hours check, and is rejected either way. | `src/cli.ts` |
+| DRY | Format extensions and renderers in two separate tables. | One `FORMATS` table. | `src/cli.ts` |
+| Rule of Three | `error instanceof Error ? … : String(error)` in three files. | One `errorMessage` helper. | `src/errors.ts` (new) |
+| DRY, Rule of Three | The findings and suppressed tables were written four times (Markdown and HTML each), each with its own per-project grouping. | Column definitions per table, plus one section renderer per format. Text, JSON and Markdown output is byte-identical; HTML differs only in whitespace, and a monorepo report with only suppressed findings now shows "No known-malicious packages found." instead of an empty Findings section. | `src/reporters.ts` |
+| Rule of Three | Dependency-merging and `{name: range}` conversion in all four lockfile parsers. | `projectDependencies` and `toSpecs` in `dependency-graph.ts`. | `src/dependency-graph.ts`, `src/parse-*.ts` |
+| KISS | A loop comparing versions part by part, and `try`/`catch` URL checks. | One comparison expression and `URL.canParse`. Version tests now include 2.6.1 and 2.10.0 (numeric, not string, comparison). | `src/osv-binary.ts`, `src/reporters.ts` |
+| Clear comments | Several stale references (a "CLI enrichment step", "this rule") and five-line comments saying one thing. | Shortened to the reason the code is the way it is. | `src/*.ts` |
+| DRY (tests) | The same scan config in two test files; an internal helper exported. | One shared `OFFLINE_CONFIG`; `withEnv` no longer exported. | `test/helpers/fake-osv-scanner.js` |
+
+### Files and tooling
+
+| Item | Change |
+|---|---|
+| F5: `dist/` tracked although gitignored | Untracked. `prepublishOnly` rebuilds and tests before every publish. This also removes the `git add -f` step for new build files. |
+| `.npmignore` | Deleted: the `files` list in `package.json` already decides what is published. |
+| `tsconfig.json` | Removed six options that only restated defaults. The build output was compared before and after and is byte-identical. |
+| `package.json`, `.versionrc.json` | `npm test` already builds, so `prepublishOnly` and the pre-release step no longer build twice. Removed the unused `types` script and post-bump `git add` steps the release tool already performs. |
+| `biome.jsonc` | Migrated the deprecated `"recommended": true` to `"preset": "recommended"`. |
+
+### Documentation
+
+| Item | Change |
+|---|---|
+| README | Migration note for `packageManagers`; a table of every config file setting; a "Using it from code" example (run against a real repository before documenting); a Development section (build, test, lint, e2e, pin updates). |
+| CHANGELOG | The 1.0.0 entry said "No code changes". Rewritten as an unreleased 1.0.0 entry listing every breaking change, feature and fix users will notice. Phase 4 sets the release date. |
