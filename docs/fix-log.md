@@ -158,3 +158,35 @@ _Branch: `fix/osv-download-hardening` · Completed: 20 December 2026_
 | Download size | The engine is about 55 MB per platform (not the 30 MB estimated in the plan) plus about 200 MB of advisory data. | README |
 | `engines` | `NODE_USE_ENV_PROXY` needs Node 22.21+ / 24+; `engines` still says `>=20`. | Phase 4 engines bump |
 | Maintainer machine | `slsa-verifier` was installed with Homebrew to generate the pins. | n/a |
+
+## Pre-Phase 4: Problems found by scanning two real Yarn 4 repositories
+
+_Branch: `fix/yarn-berry` · Completed: 20 December 2026_
+
+**Goal:** fix what a real-world test turned up before 1.0.0 is published in Phase 4. The test scanned a 50-project Yarn 4 monorepo (3389 packages) and a single-project Yarn 4 service (1521 packages), then planted a known-malicious package (`MAL-2026-6486`) in copies of both.
+
+**Method:** test-first. The Yarn 4 test fixture is a real `yarn@4.18.1 install` lockfile. Final state: **141 tests pass, 1 skipped** (opt-in e2e), `biome check` clean.
+
+### Problems fixed
+
+| ID | Severity | Problem | Fix | Files | Tests |
+|---|---|---|---|---|---|
+| D1 (brought forward from Phase 5) | High | Only classic Yarn 1 lockfiles were understood. In Yarn 2+ repos every finding was reported as type "unknown" in project ".", even a direct dependency of a named project, so a monorepo report couldn't say which team had to act. Detection itself was unaffected. | New `parseYarnBerryLockfileGraph` reads the YAML lockfile with the existing `yaml` dependency and the shared graph walker. Projects come from the lockfile's own `name@workspace:path` entries, so no `package.json` is read. Aliases are reported under the installed package's name (the name osv-scanner matches). Packages Yarn patches implicitly resolve normally. `loadGraph` picks the parser by the `__metadata` entry only Yarn 2+ lockfiles have. | `src/parse-yarn-lockfile.ts`, `src/scan.ts` | `yarn berry: …` (5 tests), `runScan: a Yarn 2+ monorepo finding is placed in every project that uses it` |
+| Unknown type unexplained | Medium | A finding with type "unknown" had no explanation, so it could be read as a parsing glitch and ignored. | One shared note, shown once in text, Markdown and HTML whenever a finding's type is unknown: the dependency path couldn't be worked out, the finding is still real, and how to trace it. | `src/reporters.ts` | `every format explains an unknown dependency type, and only when there is one` |
+| Missing final newline | Low | `.txt` and `.json` report files didn't end with a newline. | The CLI makes every written file and stdout output end with exactly one newline, whatever the renderer returns. | `src/cli.ts` | `cli: every report file and stdout end with exactly one newline` |
+
+### Verified on real repositories (copies with a planted malicious package)
+
+| Scenario | Before | After |
+|---|---|---|
+| Direct dependency of one project in the 50-project monorepo | type unknown, project "." | direct, `packages/backend/api.med-admin` |
+| Under `@tsoa/runtime` in the single-project service | type unknown, project "." | transitive, depth 2, `@tsoa/runtime → unsafe-malicious-package` |
+| Under `@tsoa/runtime` in the monorepo | one finding, type unknown, project "." | 14 findings, one per project using `@tsoa/runtime`. Cross-checked against the lockfile: exactly the 14 projects that depend on it. |
+
+All three cases exited 1 before and after. The unmodified repositories still scan clean, with package counts equal to the npm packages in their lockfiles.
+
+### Notes
+
+| Item | Detail | Where it gets addressed |
+|---|---|---|
+| Older lockfile formats | npm lockfile v1 (D3) and pnpm lockfiles older than v9, i.e. pnpm 8 and earlier (D2), still report type "unknown" (now with the explanation). Neither appeared in the real-world test. | Phase 5 (D2, D3) |

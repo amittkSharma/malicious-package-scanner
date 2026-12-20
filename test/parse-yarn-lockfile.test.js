@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
-import { parseYarnLockfileGraph } from "../dist/parse-yarn-lockfile.js";
+import {
+  parseYarnBerryLockfileGraph,
+  parseYarnLockfileGraph,
+} from "../dist/parse-yarn-lockfile.js";
 
 // Captured shape from a real `yarn install --ignore-scripts` run against
 // { dependencies: { minimatch: "^3.1.2" } } — trimmed to the fields we parse.
@@ -103,4 +108,64 @@ test("scoped package names parsed correctly in header and dependency lines", () 
     "@babel/code-frame",
   ]);
   assert.equal(graph.get("semver@6.3.1").depth, 2);
+});
+
+// Real `yarn@4.18.1 install` output (checksums removed) for a workspace root depending on
+// concat-map; packages/a on brace-expansion; packages/b on a (workspace:^), an alias of
+// concat-map, and resolve (which Yarn also patches implicitly).
+const BERRY_LOCK = readFileSync(
+  path.join(import.meta.dirname, "fixtures", "yarn-berry-workspaces.lock"),
+  "utf8",
+);
+
+test("yarn berry: every workspace project gets a graph from the lockfile alone", () => {
+  const graphs = parseYarnBerryLockfileGraph(BERRY_LOCK);
+  assert.deepEqual([...graphs.keys()].sort(), [
+    ".",
+    "packages/a",
+    "packages/b",
+  ]);
+  assert.deepEqual(graphs.get(".").get("concat-map@0.0.1"), {
+    dependencyType: "direct",
+    depth: undefined,
+    path: ["concat-map"],
+  });
+});
+
+test("yarn berry: direct and transitive dependencies of a workspace project", () => {
+  const graph = parseYarnBerryLockfileGraph(BERRY_LOCK).get("packages/a");
+  assert.equal(graph.get("brace-expansion@1.1.22").dependencyType, "direct");
+  assert.deepEqual(graph.get("balanced-match@1.0.2"), {
+    dependencyType: "transitive",
+    depth: 2,
+    path: ["brace-expansion", "balanced-match"],
+  });
+});
+
+test("yarn berry: a dependency pulled in through another workspace project is transitive", () => {
+  const graph = parseYarnBerryLockfileGraph(BERRY_LOCK).get("packages/b");
+  assert.deepEqual(graph.get("brace-expansion@1.1.22"), {
+    dependencyType: "transitive",
+    depth: 2,
+    path: ["a", "brace-expansion"],
+  });
+});
+
+test("yarn berry: an npm alias is reported under the real package name", () => {
+  const graph = parseYarnBerryLockfileGraph(BERRY_LOCK).get("packages/b");
+  assert.deepEqual(graph.get("concat-map@0.0.1"), {
+    dependencyType: "direct",
+    depth: undefined,
+    path: ["cm"],
+  });
+});
+
+test("yarn berry: a package Yarn patches is reported at its npm version", () => {
+  const graph = parseYarnBerryLockfileGraph(BERRY_LOCK).get("packages/b");
+  assert.equal(graph.get("resolve@1.22.14").dependencyType, "direct");
+  assert.deepEqual(graph.get("hasown@2.0.4"), {
+    dependencyType: "transitive",
+    depth: 3,
+    path: ["resolve", "is-core-module", "hasown"],
+  });
 });

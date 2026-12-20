@@ -342,3 +342,15 @@ test("every format says which osv-scanner ran and how it was verified", () => {
     ),
   );
 });
+
+test("every format explains an unknown dependency type, and only when there is one", () => {
+  const unknown = {
+    ...REPORT,
+    findings: [{ ...DIRECT_FINDING, dependencyType: "unknown" }],
+  };
+  const note = /work out what pulls this package in/;
+  for (const render of [renderText, renderMarkdown, renderHtml]) {
+    assert.match(render(unknown), note, render.name);
+    assert.doesNotMatch(render(REPORT), note, render.name);
+  }
+});

@@ -209,7 +209,8 @@ async function main(): Promise<void> {
   });
 
   for (const format of options.formats) {
-    const rendered = RENDERERS[format](report);
+    // Text files end with exactly one newline, whichever renderer produced them.
+    const rendered = `${RENDERERS[format](report).trimEnd()}\n`;
     if (options.outputBasePath) {
       const filePath = `${options.outputBasePath}.${FORMAT_EXTENSIONS[format]}`;
       mkdirSync(path.dirname(filePath), { recursive: true });
@@ -217,7 +218,6 @@ async function main(): Promise<void> {
       process.stderr.write(`Wrote ${filePath}\n`);
     } else {
       process.stdout.write(rendered);
-      process.stdout.write("\n");
     }
   }
 

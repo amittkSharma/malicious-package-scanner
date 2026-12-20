@@ -165,7 +165,8 @@ async function main() {
         allowDownload: !options.noDownload,
     });
     for (const format of options.formats) {
-        const rendered = RENDERERS[format](report);
+        // Text files end with exactly one newline, whichever renderer produced them.
+        const rendered = `${RENDERERS[format](report).trimEnd()}\n`;
         if (options.outputBasePath) {
             const filePath = `${options.outputBasePath}.${FORMAT_EXTENSIONS[format]}`;
             mkdirSync(path.dirname(filePath), { recursive: true });
@@ -174,7 +175,6 @@ async function main() {
         }
         else {
             process.stdout.write(rendered);
-            process.stdout.write("\n");
         }
     }
     // The text report already is this summary; repeat it only alongside other formats.

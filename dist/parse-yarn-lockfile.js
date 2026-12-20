@@ -1,3 +1,4 @@
+import { parse as parseYaml } from "yaml";
 import { buildDependencyGraph, splitAtNameSeparator, } from "./dependency-graph.js";
 function unquote(token) {
     return token.startsWith('"') && token.endsWith('"')
@@ -18,6 +19,10 @@ function parseDependencyLine(line) {
         name: trimmed.slice(0, spaceIdx),
         range: unquote(trimmed.slice(spaceIdx + 1).trim()),
     };
+}
+/** Yarn 2+ ("Berry") lockfiles are YAML and start with a `__metadata` entry; classic v1 ones aren't. */
+export function isYarnBerryLockfile(content) {
+    return /^__metadata:/m.test(content);
 }
 /** yarn.lock (classic v1) is a flat map of "name@range" descriptor -> resolved version + its own
  * declared dependencies (also as name@range pairs). Unlike npm there's no node_modules layout to
@@ -97,6 +102,54 @@ export function parseYarnLockfileGraph(yarnLockContent, projects) {
             },
         });
         graphs.set(project.path, graph);
+    }
+    return graphs;
+}
+function berryDependencies(entry) {
+    return Object.entries(entry.dependencies ?? {}).map(([name, range]) => ({
+        name,
+        range,
+    }));
+}
+/** Yarn 2+ yarn.lock maps "descriptor, descriptor" keys (e.g. "a@npm:^1.0.0") to one resolved
+ * package, and stores each dependency as the same kind of descriptor, so an edge is an exact key
+ * lookup. Unlike classic yarn.lock it lists every workspace project ("name@workspace:path"), so
+ * no package.json is read. The reported name comes from `resolution`, so an alias
+ * ("cm@npm:concat-map@0.0.1") is reported as the package actually installed, which is the name
+ * osv-scanner matches. Optional dependencies are listed under `dependencies` too. */
+export function parseYarnBerryLockfileGraph(yarnLockContent) {
+    const doc = parseYaml(yarnLockContent);
+    const entries = new Map();
+    for (const [key, entry] of Object.entries(doc)) {
+        if (key !== "__metadata") {
+            for (const descriptor of key.split(", ")) {
+                entries.set(descriptor, entry);
+            }
+        }
+    }
+    const graphs = new Map();
+    for (const entry of Object.values(doc)) {
+        // __metadata has no resolution, so it is skipped here too.
+        const { rest } = splitAtNameSeparator(entry.resolution ?? "");
+        if (!rest.startsWith("workspace:")) {
+            continue;
+        }
+        const graph = buildDependencyGraph({
+            rootDependencies: () => berryDependencies(entry),
+            resolve: (_fromKey, name, range) => {
+                const descriptor = `${name}@${range}`;
+                return entries.has(descriptor) ? descriptor : undefined;
+            },
+            getNode: (descriptor) => {
+                const node = entries.get(descriptor);
+                return (node && {
+                    name: splitAtNameSeparator(node.resolution).name,
+                    version: node.version,
+                    dependencies: berryDependencies(node),
+                });
+            },
+        });
+        graphs.set(rest.slice("workspace:".length), graph);
     }
     return graphs;
 }

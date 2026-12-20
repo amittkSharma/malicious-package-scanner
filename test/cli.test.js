@@ -221,3 +221,25 @@ test("cli: --output creates missing directories", POSIX_ONLY, () => {
     1,
   );
 });
+
+test(
+  "cli: every report file and stdout end with exactly one newline",
+  POSIX_ONLY,
+  () => {
+    const rootDir = mkdtempSync(path.join(tmpdir(), "cli-root-"));
+    const base = path.join(rootDir, "scan");
+    const written = runCli(
+      ["--root", rootDir, "--format", "all", "--output", base],
+      maliciousOutput(rootDir),
+    );
+    assert.equal(written.status, 1, written.stderr);
+    for (const ext of ["txt", "json", "md", "html"]) {
+      const content = readFileSync(`${base}.${ext}`, "utf8");
+      assert.ok(content.endsWith("\n") && !content.endsWith("\n\n"), ext);
+    }
+    const printed = runCli(["--root", rootDir], maliciousOutput(rootDir));
+    assert.ok(
+      printed.stdout.endsWith("\n") && !printed.stdout.endsWith("\n\n"),
+    );
+  },
+);

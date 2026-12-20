@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { copyFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -216,3 +216,37 @@ test("runScan: a nonexistent root fails fast, before any osv-scanner work", asyn
     /Directory not found: .*malicious-package-scanner-nonexistent-root/,
   );
 });
+
+test(
+  "runScan: a Yarn 2+ monorepo finding is placed in every project that uses it",
+  POSIX_ONLY,
+  async () => {
+    const rootDir = mkdtempSync(path.join(tmpdir(), "scan-root-"));
+    const lockfilePath = path.join(rootDir, "yarn.lock");
+    copyFileSync(
+      path.join(import.meta.dirname, "fixtures", "yarn-berry-workspaces.lock"),
+      lockfilePath,
+    );
+    const output = {
+      results: [
+        osvResult(lockfilePath, [
+          {
+            package: { name: "brace-expansion", version: "1.1.22" },
+            vulnerabilities: [{ id: "MAL-2026-0001", summary: "Malicious" }],
+          },
+        ]),
+      ],
+    };
+    await withFakeOsvScanner(output, async () => {
+      const report = await runScan({ rootDir, config: OFFLINE_CONFIG });
+      assert.deepEqual(
+        report.findings.map((f) => [f.workspace, f.dependencyType, f.path]),
+        [
+          ["packages/a", "direct", ["brace-expansion"]],
+          ["packages/b", "transitive", ["a", "brace-expansion"]],
+        ],
+      );
+      assert.ok(report.findings.every((f) => f.packageManager === "yarn"));
+    });
+  },
+);

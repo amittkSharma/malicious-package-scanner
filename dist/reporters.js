@@ -64,6 +64,13 @@ const REMEDIATION_STEPS = [
     "Remove the package (or the dependency that pulls it in), regenerate the lockfile, and reinstall from scratch.",
     "Tell your security team, and report the package to npm if it is still published: https://www.npmjs.com/support",
 ];
+/** Shown once when any finding has type "unknown", so it isn't mistaken for a glitch to ignore. */
+const UNKNOWN_TYPE_NOTE = 'Type "unknown": the scanner couldn\'t work out what pulls this package in from the lockfile, so no project or path is shown. The finding is still real: search the lockfile for the package name to see what depends on it.';
+function unknownTypeNotes(report) {
+    return report.findings.some((f) => f.dependencyType === "unknown")
+        ? [UNKNOWN_TYPE_NOTE]
+        : [];
+}
 /** Replaces control characters (including ESC, which starts ANSI escape sequences) so text from
  * a malicious package can't rewrite or hide terminal output. */
 function textSafe(value) {
@@ -97,6 +104,9 @@ export function renderText(report) {
         for (const { finding, override } of suppressed) {
             lines.push(`  ${finding.dependency}@${finding.version}  ${finding.advisoryId}  ${override.reason} (expires ${override.expiresAt})`);
         }
+    }
+    for (const note of unknownTypeNotes(report)) {
+        lines.push("", note);
     }
     if (findings.length > 0) {
         lines.push("", "What to do now:", ...REMEDIATION_STEPS.map((step, i) => `  ${i + 1}. ${step}`));
@@ -192,6 +202,9 @@ export function renderMarkdown(report) {
     }
     else {
         lines.push(...findingsTableLines(report.findings));
+    }
+    for (const note of unknownTypeNotes(report)) {
+        lines.push(`> ${note}`, "");
     }
     if (report.findings.length > 0) {
         lines.push("## What to do now", "", ...REMEDIATION_STEPS.map((step, i) => `${i + 1}. ${step}`), "");
@@ -353,6 +366,9 @@ export function renderHtml(report) {
         ? renderCleanScanBanner()
         : `<h2>Findings (${report.findings.length})</h2>
   ${findingsSection}
+  ${unknownTypeNotes(report)
+            .map((note) => `<p>${escapeHtml(note)}</p>`)
+            .join("")}
   ${report.findings.length > 0 ? renderRemediation() : ""}
   <h2>Suppressed (${report.suppressed.length})</h2>
   ${suppressedSection}`}

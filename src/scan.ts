@@ -6,7 +6,11 @@ import { resolveOsvScanner } from "./osv-binary.js";
 import { databasePath, HOUR_MS, resolveCacheDir } from "./osv-cache.js";
 import { parseNpmLockfileGraph } from "./parse-npm-lockfile.js";
 import { parsePnpmLockfileGraph } from "./parse-pnpm-lockfile.js";
-import { parseYarnLockfileGraph } from "./parse-yarn-lockfile.js";
+import {
+  isYarnBerryLockfile,
+  parseYarnBerryLockfileGraph,
+  parseYarnLockfileGraph,
+} from "./parse-yarn-lockfile.js";
 import { runOsvScan } from "./run-osv-scan.js";
 import type {
   DependencyGraph,
@@ -47,6 +51,9 @@ function loadGraph(
   }
   if (packageManager === "pnpm") {
     return parsePnpmLockfileGraph(content);
+  }
+  if (isYarnBerryLockfile(content)) {
+    return parseYarnBerryLockfileGraph(content);
   }
   const projects = discoverWorkspaceProjects(path.dirname(lockfilePath));
   return parseYarnLockfileGraph(content, projects);

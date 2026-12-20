@@ -94,7 +94,7 @@ Every issue found tells you:
 
 - **which package** is affected, and **which version**
 - **why** it was flagged (a short, human-readable reason) and a link to the full advisory
-- whether it's a **direct** dependency (something you added yourself) or **transitive** (something pulled in by another package), and if transitive, **how deep** in the tree it sits and the path that pulls it in. When the scanner can't work this out (for example, for a lockfile type it can't map), it says **unknown** rather than guessing.
+- whether it's a **direct** dependency (something you added yourself) or **transitive** (something pulled in by another package), and if transitive, **how deep** in the tree it sits and the path that pulls it in. When the scanner can't work this out (for example, for a lockfile type it can't map), it says **unknown** rather than guessing, and the report explains what that means. The finding itself is never dropped.
 - **what to do now**: a malicious package is a compromise to respond to, not a vulnerability to upgrade away from, so the report lists the response steps
 
 If nothing is found, the report says so plainly (a green checkmark, not two empty tables). A finding looks like this in the markdown report:
@@ -209,7 +209,7 @@ Sometimes a flagged package is a false positive, or your team has already review
 
 ## A few things worth knowing
 
-- Works with **npm**, **yarn**, and **pnpm** projects — it detects which one you're using automatically.
+- Works with **npm**, **yarn** (both Yarn 1 and Yarn 2+), and **pnpm** projects — it detects which one you're using automatically.
 - Works just as well on a single package or a full workspace/monorepo — it tells the two apart on its own, no config needed.
 - Doesn't need your project to be built or running — it only reads your lockfile.
 - Never touches your `npm install`: the package has no install scripts.

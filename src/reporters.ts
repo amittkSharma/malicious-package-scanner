@@ -83,6 +83,16 @@ const REMEDIATION_STEPS = [
   "Tell your security team, and report the package to npm if it is still published: https://www.npmjs.com/support",
 ];
 
+/** Shown once when any finding has type "unknown", so it isn't mistaken for a glitch to ignore. */
+const UNKNOWN_TYPE_NOTE =
+  'Type "unknown": the scanner couldn\'t work out what pulls this package in from the lockfile, so no project or path is shown. The finding is still real: search the lockfile for the package name to see what depends on it.';
+
+function unknownTypeNotes(report: ScanReport): string[] {
+  return report.findings.some((f) => f.dependencyType === "unknown")
+    ? [UNKNOWN_TYPE_NOTE]
+    : [];
+}
+
 /** Replaces control characters (including ESC, which starts ANSI escape sequences) so text from
  * a malicious package can't rewrite or hide terminal output. */
 function textSafe(value: string): string {
@@ -125,6 +135,9 @@ export function renderText(report: ScanReport): string {
         `  ${finding.dependency}@${finding.version}  ${finding.advisoryId}  ${override.reason} (expires ${override.expiresAt})`,
       );
     }
+  }
+  for (const note of unknownTypeNotes(report)) {
+    lines.push("", note);
   }
   if (findings.length > 0) {
     lines.push(
@@ -248,6 +261,9 @@ export function renderMarkdown(report: ScanReport): string {
     lines.push(...findingsTableLines(report.findings));
   }
 
+  for (const note of unknownTypeNotes(report)) {
+    lines.push(`> ${note}`, "");
+  }
   if (report.findings.length > 0) {
     lines.push(
       "## What to do now",
@@ -457,6 +473,9 @@ export function renderHtml(report: ScanReport): string {
       ? renderCleanScanBanner()
       : `<h2>Findings (${report.findings.length})</h2>
   ${findingsSection}
+  ${unknownTypeNotes(report)
+    .map((note) => `<p>${escapeHtml(note)}</p>`)
+    .join("")}
   ${report.findings.length > 0 ? renderRemediation() : ""}
   <h2>Suppressed (${report.suppressed.length})</h2>
   ${suppressedSection}`
