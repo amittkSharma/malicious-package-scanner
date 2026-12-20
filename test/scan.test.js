@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { detectPackageManager, runScan, toFindings } from "../dist/scan.js";
+import {
+  maliciousOutput,
+  osvResult,
+  withFakeOsvScanner,
+} from "./helpers/fake-osv-scanner.js";
 
 test("detectPackageManager maps known lockfile filenames", () => {
   assert.equal(detectPackageManager("/repo/package-lock.json"), "npm");
@@ -96,25 +101,6 @@ test("toFindings: dependency shared by two workspace projects fans out into one 
   ]);
 });
 
-/** Stands in for osv-scanner on PATH. Like the real v2.6.0 binary, it only lists every scanned
- * package when called with --all-packages; without it a clean scan prints no results at all. */
-function withFakeOsvScanner(osvOutput, fn) {
-  const binDir = mkdtempSync(path.join(tmpdir(), "fake-osv-"));
-  const outputFile = path.join(binDir, "output.json");
-  writeFileSync(outputFile, JSON.stringify(osvOutput));
-  const script = path.join(binDir, "osv-scanner");
-  writeFileSync(
-    script,
-    `#!/bin/sh\ncase " $* " in *" --all-packages "*) cat "${outputFile}";; *) echo '{"results":[]}';; esac\n`,
-  );
-  chmodSync(script, 0o755);
-  const originalPath = process.env.PATH;
-  process.env.PATH = `${binDir}${path.delimiter}${originalPath}`;
-  return fn().finally(() => {
-    process.env.PATH = originalPath;
-  });
-}
-
 const OFFLINE_CONFIG = {
   packageManagers: ["npm", "yarn", "pnpm"],
   overrides: [],
@@ -122,23 +108,9 @@ const OFFLINE_CONFIG = {
   offline: true,
 };
 
-function osvResult(lockfilePath, packages) {
-  return { source: { path: lockfilePath, type: "lockfile" }, packages };
-}
-
 test("runScan: a MAL- match from a lockfile type without a graph parser is reported, not dropped", async () => {
   const rootDir = mkdtempSync(path.join(tmpdir(), "scan-root-"));
-  const output = {
-    results: [
-      osvResult(path.join(rootDir, "npm-shrinkwrap.json"), [
-        {
-          package: { name: "unsafe-malicious-package", version: "1.0.2" },
-          vulnerabilities: [{ id: "MAL-2026-6486", summary: "Malicious" }],
-        },
-      ]),
-    ],
-  };
-  await withFakeOsvScanner(output, async () => {
+  await withFakeOsvScanner(maliciousOutput(rootDir), async () => {
     const report = await runScan({ rootDir, config: OFFLINE_CONFIG });
     assert.equal(report.findings.length, 1);
     assert.equal(report.findings[0].dependency, "unsafe-malicious-package");

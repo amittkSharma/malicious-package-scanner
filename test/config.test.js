@@ -38,8 +38,7 @@ function writeConfig(config) {
 }
 
 const VALID_OVERRIDE = {
-  name: "evil-lib",
-  version: "1.2.3",
+  advisoryId: "MAL-2026-0001",
   reason: "Reviewed by security team",
   expiresAt: "2026-12-31",
 };
@@ -67,8 +66,28 @@ for (const [description, config, expectedError] of [
   ],
   [
     "an override without a reason",
-    { overrides: [{ name: "evil-lib" }] },
+    { overrides: [{ ...VALID_OVERRIDE, reason: " " }] },
     /overrides\[0\]: "reason"/,
+  ],
+  [
+    "an override without an advisoryId",
+    { overrides: [{ reason: "ok", expiresAt: "2026-12-31" }] },
+    /overrides\[0\]: "advisoryId"/,
+  ],
+  [
+    "an override keyed by package name (the pre-1.0 format)",
+    { overrides: [{ ...VALID_OVERRIDE, name: "evil-lib" }] },
+    /overrides\[0\]: unknown key "name"/,
+  ],
+  [
+    "an override without an expiry",
+    { overrides: [{ advisoryId: "MAL-2026-0001", reason: "ok" }] },
+    /overrides\[0\]: "expiresAt"/,
+  ],
+  [
+    "an expiry more than 180 days away",
+    { overrides: [{ ...VALID_OVERRIDE, expiresAt: "2099-01-01" }] },
+    /overrides\[0\]: "expiresAt" must be at most 180 days away/,
   ],
   [
     "a misspelled override key",

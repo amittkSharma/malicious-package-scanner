@@ -7,13 +7,15 @@ const CONFIG_KEYS = [
     "cacheTtlHours",
     "offline",
 ];
-const OVERRIDE_KEYS = ["name", "version", "reason", "expiresAt"];
+const OVERRIDE_KEYS = ["advisoryId", "reason", "expiresAt"];
+const MAX_OVERRIDE_DAYS = 180;
+const DAY_MS = 24 * 60 * 60 * 1000;
 /** Opt-in config: a missing file just means defaults (all three package managers, no overrides,
  * 24h cache TTL, online). Callers can rely on every field always being populated, whether or not
  * a config file exists. */
-export function loadConfig(configPath) {
+export function loadConfig(configPath, now = new Date()) {
     const parsed = existsSync(configPath)
-        ? readConfigFile(configPath)
+        ? readConfigFile(configPath, now)
         : {};
     return {
         packageManagers: parsed.packageManagers ?? [...PACKAGE_MANAGERS],
@@ -22,7 +24,7 @@ export function loadConfig(configPath) {
         offline: parsed.offline ?? false,
     };
 }
-function readConfigFile(configPath) {
+function readConfigFile(configPath, now) {
     let parsed;
     try {
         parsed = JSON.parse(readFileSync(configPath, "utf8"));
@@ -30,7 +32,7 @@ function readConfigFile(configPath) {
     catch (error) {
         throw new Error(`Failed to parse config file at ${configPath}: ${error instanceof Error ? error.message : String(error)}`);
     }
-    const problem = findConfigProblem(parsed);
+    const problem = findConfigProblem(parsed, now);
     if (problem) {
         throw new Error(`Invalid config file at ${configPath}: ${problem}`);
     }
@@ -39,7 +41,7 @@ function readConfigFile(configPath) {
 /** The config decides what gets suppressed, so it is validated strictly: a wrong type or a
  * misspelled key (e.g. "expiresat") must fail loudly instead of silently changing what the scan
  * reports. */
-function findConfigProblem(config) {
+function findConfigProblem(config, now) {
     if (!isPlainObject(config)) {
         return "expected a JSON object";
     }
@@ -70,14 +72,14 @@ function findConfigProblem(config) {
         return `"overrides" must be a list`;
     }
     for (const [index, override] of overrides.entries()) {
-        const problem = findOverrideProblem(override);
+        const problem = findOverrideProblem(override, now);
         if (problem) {
             return `overrides[${index}]: ${problem}`;
         }
     }
     return undefined;
 }
-function findOverrideProblem(override) {
+function findOverrideProblem(override, now) {
     if (!isPlainObject(override)) {
         return "expected an object";
     }
@@ -85,17 +87,18 @@ function findOverrideProblem(override) {
     if (unknownKey) {
         return `unknown key "${unknownKey}"`;
     }
-    if (!isNonEmptyString(override.name)) {
-        return `"name" must be a non-empty string`;
+    if (!isNonEmptyString(override.advisoryId)) {
+        return `"advisoryId" must be a non-empty string, e.g. "MAL-2026-6486"`;
     }
     if (!isNonEmptyString(override.reason)) {
         return `"reason" must be a non-empty string`;
     }
-    if (override.version !== undefined && !isNonEmptyString(override.version)) {
-        return `"version" must be a non-empty string`;
-    }
-    if (override.expiresAt !== undefined && !isCalendarDate(override.expiresAt)) {
+    if (!isCalendarDate(override.expiresAt)) {
         return `"expiresAt" must be a real date in YYYY-MM-DD form, e.g. "2026-12-31"`;
+    }
+    if (Date.parse(override.expiresAt) - now.getTime() >
+        MAX_OVERRIDE_DAYS * DAY_MS) {
+        return `"expiresAt" must be at most ${MAX_OVERRIDE_DAYS} days away, so accepted risks get revisited`;
     }
     return undefined;
 }

@@ -18,6 +18,7 @@ Options:
   --format <list>       Comma-separated: json,markdown,html, or "all" (default: json)
   --output <basePath>   Write "<basePath>.<ext>" per format instead of printing to stdout
   --offline             Never attempt a network refresh of the OSV database
+  --no-overrides        Ignore the config's overrides (strict CI: report every finding)
   --cache-ttl-hours <n> Override the configured cache TTL
   -h, --help            Show this help
 `;
@@ -35,6 +36,7 @@ function parseArgs(argv) {
     let formats = ["json"];
     let outputBasePath;
     let offline;
+    let noOverrides = false;
     let cacheTtlHours;
     let configPath;
     for (let i = 0; i < argv.length; i++) {
@@ -60,6 +62,9 @@ function parseArgs(argv) {
             case "--offline":
                 offline = true;
                 break;
+            case "--no-overrides":
+                noOverrides = true;
+                break;
             case "--cache-ttl-hours": {
                 const raw = requireValue(argv, ++i, arg);
                 cacheTtlHours = Number(raw);
@@ -78,6 +83,7 @@ function parseArgs(argv) {
         formats,
         outputBasePath,
         offline,
+        noOverrides,
         cacheTtlHours,
     };
 }
@@ -106,6 +112,7 @@ async function main() {
     const fileConfig = loadConfig(options.configPath);
     const config = {
         ...fileConfig,
+        overrides: options.noOverrides ? [] : fileConfig.overrides,
         offline: options.offline ?? fileConfig.offline,
         cacheTtlHours: options.cacheTtlHours ?? fileConfig.cacheTtlHours,
     };

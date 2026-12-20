@@ -32,24 +32,11 @@ function matchingActiveOverride(
   overrides: readonly MaliciousPackageOverride[],
   now: Date,
 ): MaliciousPackageOverride | undefined {
-  return overrides.find((override) => {
-    if (override.name !== finding.dependency) {
-      return false;
-    }
-    if (
-      override.version !== undefined &&
-      override.version !== finding.version
-    ) {
-      return false;
-    }
-    // Written as "not after now" rather than "<= now": an unparseable date is an Invalid Date,
-    // which compares false both ways, so it must count as expired, never as permanent.
-    if (
-      override.expiresAt !== undefined &&
-      !(new Date(override.expiresAt) > now)
-    ) {
-      return false;
-    }
-    return true;
-  });
+  // "Expires after now" rather than "not expired": an unparseable date is an Invalid Date, which
+  // compares false both ways, so it must count as expired, never as permanent.
+  return overrides.find(
+    (override) =>
+      override.advisoryId === finding.advisoryId &&
+      new Date(override.expiresAt) > now,
+  );
 }

@@ -39,7 +39,7 @@ const REPORT = {
     {
       finding: { ...DIRECT_FINDING, dependency: "accepted-risk-pkg" },
       override: {
-        name: "accepted-risk-pkg",
+        advisoryId: "MAL-2026-6486",
         reason: "Reviewed, low risk",
         expiresAt: "2026-12-31",
       },
@@ -91,11 +91,19 @@ test("renderMarkdown: pipe and newline in a cell don't corrupt table structure",
   assert.match(md, /Contains a \\\| pipe and a newline/);
 });
 
-test("renderMarkdown: suppressed section lists override reason and expiry", () => {
+test("renderMarkdown: suppressed section lists the advisory, override reason and expiry", () => {
   const md = renderMarkdown(REPORT);
   assert.match(
     md,
-    /accepted-risk-pkg \| 1\.0\.2 \| Reviewed, low risk \| 2026-12-31/,
+    /accepted-risk-pkg \| 1\.0\.2 \| \[MAL-2026-6486\]\(https:\/\/osv\.dev\/vulnerability\/MAL-2026-6486\) \| Reviewed, low risk \| 2026-12-31 \|/,
+  );
+});
+
+test("renderHtml: suppressed table links the advisory", () => {
+  const html = renderHtml(REPORT);
+  assert.match(
+    html,
+    /<td>accepted-risk-pkg<\/td>\s*<td>1\.0\.2<\/td>\s*<td><a href="https:\/\/osv\.dev\/vulnerability\/MAL-2026-6486">MAL-2026-6486<\/a><\/td>/,
   );
 });
 

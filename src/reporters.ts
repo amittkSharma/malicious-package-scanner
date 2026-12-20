@@ -118,19 +118,18 @@ function suppressedTableLines(suppressed: ScanReport["suppressed"]): string[] {
     return ["No suppressed findings.", ""];
   }
   const lines = [
-    "| Dependency | Version | Override Reason | Expires |",
-    "|---|---|---|---|",
+    "| Dependency | Version | Advisory | Override Reason | Expires |",
+    "|---|---|---|---|---|",
   ];
   for (const { finding, override } of suppressed) {
     lines.push(
-      markdownRow(
-        [
-          finding.dependency,
-          finding.version,
-          override.reason,
-          override.expiresAt ?? "never",
-        ].map(escapeMarkdownCell),
-      ),
+      markdownRow([
+        escapeMarkdownCell(finding.dependency),
+        escapeMarkdownCell(finding.version),
+        markdownLink(finding.advisoryUrl, finding.advisoryId),
+        escapeMarkdownCell(override.reason),
+        escapeMarkdownCell(override.expiresAt),
+      ]),
     );
   }
   lines.push("");
@@ -261,14 +260,15 @@ function renderSuppressedTable(suppressed: ScanReport["suppressed"]): string {
       <tr>
         <td>${escapeHtml(finding.dependency)}</td>
         <td>${escapeHtml(finding.version)}</td>
+        <td>${renderLink(finding.advisoryUrl, finding.advisoryId)}</td>
         <td>${escapeHtml(override.reason)}</td>
-        <td>${escapeHtml(override.expiresAt ?? "never")}</td>
+        <td>${escapeHtml(override.expiresAt)}</td>
       </tr>`,
     )
     .join("");
   return `
     <table>
-      <thead><tr><th>Dependency</th><th>Version</th><th>Override Reason</th><th>Expires</th></tr></thead>
+      <thead><tr><th>Dependency</th><th>Version</th><th>Advisory</th><th>Override Reason</th><th>Expires</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>`;
 }

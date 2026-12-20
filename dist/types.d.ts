@@ -56,17 +56,15 @@ export type ScanCoverage = {
     packageCount: number;
     lockfiles: ScannedLockfile[];
 };
-/** Suppresses a known-malicious match the team has explicitly accepted as risk. `reason` is
- * required so an override can't be added silently — same rationale as this repo's
- * banned-packages `reason` field. `expiresAt` is optional but recommended: without it, an
- * accepted risk is suppressed forever and nobody revisits it. */
+/** Suppresses one reviewed advisory. Keyed by advisory id, not package name, so accepting one
+ * advisory never hides a later, unrelated advisory for the same package. `reason` and
+ * `expiresAt` are required so every accepted risk is explained and gets revisited. */
 export type MaliciousPackageOverride = {
-    name: string;
-    /** Omit to suppress every version of this package; set to suppress only a specific version. */
-    version?: string;
+    /** OSV advisory id, e.g. "MAL-2026-6486". */
+    advisoryId: string;
     reason: string;
-    /** ISO 8601 date. Once passed, this override stops applying and the finding reappears. */
-    expiresAt?: string;
+    /** YYYY-MM-DD, at most 180 days ahead. Once passed, the finding reappears. */
+    expiresAt: string;
 };
 /** What the OSV integration produces: a MAL- match with no graph info yet. The lockfile graph
  * walker (npm/yarn/pnpm-specific) fills in dependencyType/depth/path afterwards — osv-

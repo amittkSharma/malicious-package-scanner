@@ -26,6 +26,7 @@ Options:
   --format <list>       Comma-separated: json,markdown,html, or "all" (default: json)
   --output <basePath>   Write "<basePath>.<ext>" per format instead of printing to stdout
   --offline             Never attempt a network refresh of the OSV database
+  --no-overrides        Ignore the config's overrides (strict CI: report every finding)
   --cache-ttl-hours <n> Override the configured cache TTL
   -h, --help            Show this help
 `;
@@ -36,6 +37,7 @@ type CliOptions = {
   formats: Format[];
   outputBasePath?: string;
   offline?: boolean;
+  noOverrides: boolean;
   cacheTtlHours?: number;
 };
 
@@ -54,6 +56,7 @@ function parseArgs(argv: string[]): CliOptions {
   let formats: Format[] = ["json"];
   let outputBasePath: string | undefined;
   let offline: boolean | undefined;
+  let noOverrides = false;
   let cacheTtlHours: number | undefined;
   let configPath: string | undefined;
 
@@ -80,6 +83,9 @@ function parseArgs(argv: string[]): CliOptions {
       case "--offline":
         offline = true;
         break;
+      case "--no-overrides":
+        noOverrides = true;
+        break;
       case "--cache-ttl-hours": {
         const raw = requireValue(argv, ++i, arg);
         cacheTtlHours = Number(raw);
@@ -102,6 +108,7 @@ function parseArgs(argv: string[]): CliOptions {
     formats,
     outputBasePath,
     offline,
+    noOverrides,
     cacheTtlHours,
   };
 }
@@ -142,6 +149,7 @@ async function main(): Promise<void> {
   const fileConfig = loadConfig(options.configPath);
   const config = {
     ...fileConfig,
+    overrides: options.noOverrides ? [] : fileConfig.overrides,
     offline: options.offline ?? fileConfig.offline,
     cacheTtlHours: options.cacheTtlHours ?? fileConfig.cacheTtlHours,
   };

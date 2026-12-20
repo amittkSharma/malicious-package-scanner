@@ -15,71 +15,55 @@ const baseFinding = {
   workspace: "apps/shop",
 };
 
+const NOW = new Date("2026-09-26");
+
+function override(fields = {}) {
+  return {
+    advisoryId: "MAL-2026-0001",
+    reason: "Reviewed by security team, confirmed false positive",
+    expiresAt: "2026-12-31",
+    ...fields,
+  };
+}
+
 test("no overrides: finding stays active", () => {
-  const { active, suppressed } = applyOverrides([baseFinding], []);
+  const { active, suppressed } = applyOverrides([baseFinding], [], NOW);
   assert.equal(active.length, 1);
   assert.equal(suppressed.length, 0);
 });
 
-test("blanket override (no version pinned) suppresses any version", () => {
-  const override = {
-    name: "evil-lib",
-    reason: "accepted risk, patched internally",
-  };
-  const { active, suppressed } = applyOverrides([baseFinding], [override]);
+test("override for the finding's advisory suppresses it", () => {
+  const accepted = override();
+  const { active, suppressed } = applyOverrides([baseFinding], [accepted], NOW);
   assert.equal(active.length, 0);
-  assert.equal(suppressed.length, 1);
-  assert.equal(suppressed[0].override, override);
+  assert.deepEqual(suppressed, [{ finding: baseFinding, override: accepted }]);
 });
 
-test("version-pinned override only suppresses that exact version", () => {
-  const override = {
-    name: "evil-lib",
-    version: "9.9.9",
-    reason: "different version, shouldn't match",
-  };
-  const { active, suppressed } = applyOverrides([baseFinding], [override]);
-  assert.equal(active.length, 1);
-  assert.equal(suppressed.length, 0);
-});
-
-test("expired override no longer suppresses — finding reappears", () => {
-  const override = {
-    name: "evil-lib",
-    reason: "temporary exception",
-    expiresAt: "2020-01-01T00:00:00.000Z",
-  };
+test("override for one advisory doesn't suppress a different advisory on the same package", () => {
+  const newAdvisory = { ...baseFinding, advisoryId: "MAL-2026-0002" };
   const { active, suppressed } = applyOverrides(
+    [baseFinding, newAdvisory],
+    [override()],
+    NOW,
+  );
+  assert.deepEqual(active, [newAdvisory]);
+  assert.equal(suppressed.length, 1);
+});
+
+test("expired override no longer suppresses: finding reappears", () => {
+  const { active } = applyOverrides(
     [baseFinding],
-    [override],
-    new Date("2026-09-26"),
+    [override({ expiresAt: "2026-01-01" })],
+    NOW,
   );
   assert.equal(active.length, 1);
-  assert.equal(suppressed.length, 0);
-});
-
-test("future-dated expiry still suppresses", () => {
-  const override = {
-    name: "evil-lib",
-    reason: "temporary exception",
-    expiresAt: "2099-01-01T00:00:00.000Z",
-  };
-  const { active, suppressed } = applyOverrides(
-    [baseFinding],
-    [override],
-    new Date("2026-09-26"),
-  );
-  assert.equal(active.length, 0);
-  assert.equal(suppressed.length, 1);
 });
 
 test("override with an unparseable expiresAt is treated as expired, never as permanent", () => {
-  const override = {
-    name: "evil-lib",
-    reason: "accepted risk",
-    expiresAt: "31-12-2099",
-  };
-  const { active, suppressed } = applyOverrides([baseFinding], [override]);
+  const { active } = applyOverrides(
+    [baseFinding],
+    [override({ expiresAt: "31-12-2099" })],
+    NOW,
+  );
   assert.equal(active.length, 1);
-  assert.equal(suppressed.length, 0);
 });

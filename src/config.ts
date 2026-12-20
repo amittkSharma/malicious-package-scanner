@@ -9,14 +9,19 @@ const CONFIG_KEYS = [
   "cacheTtlHours",
   "offline",
 ];
-const OVERRIDE_KEYS = ["name", "version", "reason", "expiresAt"];
+const OVERRIDE_KEYS = ["advisoryId", "reason", "expiresAt"];
+const MAX_OVERRIDE_DAYS = 180;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Opt-in config: a missing file just means defaults (all three package managers, no overrides,
  * 24h cache TTL, online). Callers can rely on every field always being populated, whether or not
  * a config file exists. */
-export function loadConfig(configPath: string): Required<ScannerConfig> {
+export function loadConfig(
+  configPath: string,
+  now: Date = new Date(),
+): Required<ScannerConfig> {
   const parsed: ScannerConfig = existsSync(configPath)
-    ? readConfigFile(configPath)
+    ? readConfigFile(configPath, now)
     : {};
   return {
     packageManagers: parsed.packageManagers ?? [...PACKAGE_MANAGERS],
@@ -26,7 +31,7 @@ export function loadConfig(configPath: string): Required<ScannerConfig> {
   };
 }
 
-function readConfigFile(configPath: string): ScannerConfig {
+function readConfigFile(configPath: string, now: Date): ScannerConfig {
   let parsed: unknown;
   try {
     parsed = JSON.parse(readFileSync(configPath, "utf8"));
@@ -35,7 +40,7 @@ function readConfigFile(configPath: string): ScannerConfig {
       `Failed to parse config file at ${configPath}: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
-  const problem = findConfigProblem(parsed);
+  const problem = findConfigProblem(parsed, now);
   if (problem) {
     throw new Error(`Invalid config file at ${configPath}: ${problem}`);
   }
@@ -45,7 +50,7 @@ function readConfigFile(configPath: string): ScannerConfig {
 /** The config decides what gets suppressed, so it is validated strictly: a wrong type or a
  * misspelled key (e.g. "expiresat") must fail loudly instead of silently changing what the scan
  * reports. */
-function findConfigProblem(config: unknown): string | undefined {
+function findConfigProblem(config: unknown, now: Date): string | undefined {
   if (!isPlainObject(config)) {
     return "expected a JSON object";
   }
@@ -84,7 +89,7 @@ function findConfigProblem(config: unknown): string | undefined {
     return `"overrides" must be a list`;
   }
   for (const [index, override] of overrides.entries()) {
-    const problem = findOverrideProblem(override);
+    const problem = findOverrideProblem(override, now);
     if (problem) {
       return `overrides[${index}]: ${problem}`;
     }
@@ -92,7 +97,7 @@ function findConfigProblem(config: unknown): string | undefined {
   return undefined;
 }
 
-function findOverrideProblem(override: unknown): string | undefined {
+function findOverrideProblem(override: unknown, now: Date): string | undefined {
   if (!isPlainObject(override)) {
     return "expected an object";
   }
@@ -100,17 +105,20 @@ function findOverrideProblem(override: unknown): string | undefined {
   if (unknownKey) {
     return `unknown key "${unknownKey}"`;
   }
-  if (!isNonEmptyString(override.name)) {
-    return `"name" must be a non-empty string`;
+  if (!isNonEmptyString(override.advisoryId)) {
+    return `"advisoryId" must be a non-empty string, e.g. "MAL-2026-6486"`;
   }
   if (!isNonEmptyString(override.reason)) {
     return `"reason" must be a non-empty string`;
   }
-  if (override.version !== undefined && !isNonEmptyString(override.version)) {
-    return `"version" must be a non-empty string`;
-  }
-  if (override.expiresAt !== undefined && !isCalendarDate(override.expiresAt)) {
+  if (!isCalendarDate(override.expiresAt)) {
     return `"expiresAt" must be a real date in YYYY-MM-DD form, e.g. "2026-12-31"`;
+  }
+  if (
+    Date.parse(override.expiresAt) - now.getTime() >
+    MAX_OVERRIDE_DAYS * DAY_MS
+  ) {
+    return `"expiresAt" must be at most ${MAX_OVERRIDE_DAYS} days away, so accepted risks get revisited`;
   }
   return undefined;
 }
@@ -132,7 +140,7 @@ function isNonEmptyString(value: unknown): value is string {
 
 /** Date.parse alone accepts "2026-02-31" (rolling it to March 3rd), so the parsed date must also
  * round-trip back to the same YYYY-MM-DD string. */
-function isCalendarDate(value: unknown): boolean {
+function isCalendarDate(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return false;
   }
