@@ -301,7 +301,7 @@ for (const version of ["2.5.9", "1.9.0", "3.0.0"]) {
   );
 }
 
-for (const version of ["2.6.0", "2.7.1"]) {
+for (const version of ["2.6.0", "2.6.1", "2.7.1", "2.10.0"]) {
   test(
     `resolveOsvScanner: OSV_SCANNER_PATH with osv-scanner ${version} is used and reported as such`,
     POSIX_ONLY,

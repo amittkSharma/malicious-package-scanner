@@ -171,12 +171,7 @@ function releaseBaseUrl(env: NodeJS.ProcessEnv): string {
   if (!mirror) {
     return GITHUB_RELEASES;
   }
-  let url: URL | undefined;
-  try {
-    url = new URL(mirror);
-  } catch {
-    url = undefined;
-  }
+  const url = URL.canParse(mirror) ? new URL(mirror) : undefined;
   const allowed =
     url?.protocol === "https:" ||
     (url?.protocol === "http:" && LOOPBACK_HOSTS.includes(url.hostname));
@@ -233,17 +228,12 @@ function readVersion(scannerPath: string): string {
 
 /** Same major version as the pin (the JSON output format this tool reads), and not older. */
 function isSupportedVersion(version: string): boolean {
-  const actual = parseVersion(version);
-  const pinned = parseVersion(OSV_SCANNER_VERSION);
-  if (actual[0] !== pinned[0]) {
-    return false;
-  }
-  for (let i = 1; i < 3; i++) {
-    if (actual[i] !== pinned[i]) {
-      return actual[i] > pinned[i];
-    }
-  }
-  return true;
+  const [major, minor, patch] = parseVersion(version);
+  const [pinnedMajor, pinnedMinor, pinnedPatch] =
+    parseVersion(OSV_SCANNER_VERSION);
+  return (
+    major === pinnedMajor && (minor - pinnedMinor || patch - pinnedPatch) >= 0
+  );
 }
 
 function parseVersion(version: string): number[] {
