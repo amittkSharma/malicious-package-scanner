@@ -2,7 +2,12 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { loadConfig } from "./config.js";
-import { renderHtml, renderJson, renderMarkdown } from "./reporters.js";
+import {
+  formatCoverage,
+  renderHtml,
+  renderJson,
+  renderMarkdown,
+} from "./reporters.js";
 import { runScan } from "./scan.js";
 
 const FORMAT_EXTENSIONS = {
@@ -156,7 +161,7 @@ async function main(): Promise<void> {
   }
 
   process.stderr.write(
-    `${report.findings.length} known-malicious package(s) found, ${report.suppressed.length} suppressed by override.\n`,
+    `${report.findings.length} known-malicious package(s) found, ${report.suppressed.length} suppressed by override (scanned ${formatCoverage(report)}).\n`,
   );
   process.exitCode = report.findings.length > 0 ? 1 : 0;
 }

@@ -1,4 +1,4 @@
-import type { RawMaliciousMatch } from "./types.js";
+import type { RawMaliciousMatch, ScannedLockfile } from "./types.js";
 
 const MALICIOUS_ID_PREFIX = "MAL-";
 
@@ -18,16 +18,28 @@ type OsvScanOutput = {
   }[];
 };
 
+export type OsvScanResult = {
+  matches: RawMaliciousMatch[];
+  /** Every source osv-scanner checked, with its absolute path as osv-scanner reported it. Only
+   * complete when osv-scanner ran with --all-packages; otherwise clean sources are omitted. */
+  lockfiles: ScannedLockfile[];
+};
+
 /** osv-scanner reports every advisory type (CVE/GHSA/RUSTSEC/MAL-) undifferentiated in the same
  * `vulnerabilities` array — it does not flag known-malicious packages distinctly. This rule only
  * cares about the MAL- ones; anything else is a regular vulnerability finding, out of scope
  * here. */
-export function parseOsvOutput(rawJson: string): RawMaliciousMatch[] {
+export function parseOsvOutput(rawJson: string): OsvScanResult {
   const parsed = JSON.parse(rawJson) as OsvScanOutput;
   const matches: RawMaliciousMatch[] = [];
+  const lockfiles: ScannedLockfile[] = [];
 
   for (const result of parsed.results ?? []) {
     const lockfilePath = result.source?.path ?? "";
+    lockfiles.push({
+      path: lockfilePath,
+      packageCount: result.packages?.length ?? 0,
+    });
     for (const pkg of result.packages ?? []) {
       const dependency = pkg.package?.name;
       const version = pkg.package?.version;
@@ -51,5 +63,5 @@ export function parseOsvOutput(rawJson: string): RawMaliciousMatch[] {
     }
   }
 
-  return matches;
+  return { matches, lockfiles };
 }

@@ -86,29 +86,46 @@ async function enrichWithPackageMetadata(active, suppressed) {
         }
     }));
 }
+function toCoverage(rootDir, lockfiles) {
+    return {
+        packageCount: lockfiles.reduce((sum, l) => sum + l.packageCount, 0),
+        lockfiles: lockfiles.map((l) => ({
+            path: path.relative(rootDir, l.path),
+            packageCount: l.packageCount,
+        })),
+    };
+}
 /** One osv-scanner pass over the whole rootDir, then per-lockfile graph enrichment
  * (direct/transitive/depth/path/license), then override filtering. Graphs are built once per
  * lockfile and reused across all matches found in it. */
 export async function runScan(options) {
-    const matches = runOsvScan({
+    const { matches, lockfiles } = runOsvScan({
         rootDir: options.rootDir,
         cacheTtlHours: options.config.cacheTtlHours,
         offline: options.config.offline,
     });
+    const coverage = toCoverage(options.rootDir, lockfiles);
+    if (coverage.packageCount === 0) {
+        throw new Error(`osv-scanner checked 0 packages under ${options.rootDir}, so this can't be reported as a clean result. Make sure your lockfile is present and lists your dependencies.`);
+    }
     const graphCache = new Map();
     const findings = [];
     for (const match of matches) {
         const packageManager = detectPackageManager(match.lockfilePath);
-        if (!packageManager ||
+        // Only an explicitly excluded manager may skip a match. A lockfile type without a graph
+        // parser is still reported (without graph details) — never silently dropped.
+        if (packageManager &&
             !options.config.packageManagers.includes(packageManager)) {
             continue;
         }
         let projectGraphs = graphCache.get(match.lockfilePath);
         if (!projectGraphs) {
-            projectGraphs = loadGraph(match.lockfilePath, packageManager);
+            projectGraphs = packageManager
+                ? loadGraph(match.lockfilePath, packageManager)
+                : new Map();
             graphCache.set(match.lockfilePath, projectGraphs);
         }
-        findings.push(...toFindings(match, packageManager, options.rootDir, projectGraphs));
+        findings.push(...toFindings(match, packageManager ?? "unknown", options.rootDir, projectGraphs));
     }
     const { active, suppressed } = applyOverrides(findings, options.config.overrides);
     if (!options.config.offline) {
@@ -122,6 +139,7 @@ export async function runScan(options) {
         generatedAt: new Date().toISOString(),
         repository: resolveRepositoryName(options.rootDir),
         projectVersions: resolveProjectVersions(options.rootDir, referencedWorkspaces),
+        coverage,
         findings: active,
         suppressed,
     };
@@ -130,7 +148,7 @@ export async function runScan(options) {
  * independently actionable finding (project A's team needs to know just as much as project B's),
  * so one match fans out into one MaliciousFinding per project whose graph actually uses it. If no
  * project's graph resolved the edge (e.g. an optional/peer-only edge our resolver doesn't walk),
- * it's still reported once, just without depth/path/license, rather than silently dropped. */
+ * it's still reported once, as dependencyType "unknown", rather than silently dropped. */
 export function toFindings(match, packageManager, rootDir, projectGraphs) {
     const lockfileWorkspace = path.relative(rootDir, path.dirname(match.lockfilePath)) || ".";
     const key = `${match.dependency}@${match.version}`;
@@ -161,7 +179,7 @@ function buildFinding(match, packageManager, workspace, graphEntry) {
         advisoryUrl: match.advisoryUrl,
         dependency: match.dependency,
         version: match.version,
-        dependencyType: graphEntry?.dependencyType ?? "transitive",
+        dependencyType: graphEntry?.dependencyType ?? "unknown",
         depth: graphEntry?.depth,
         path: graphEntry?.path,
         license: graphEntry?.license,

@@ -14,12 +14,16 @@ export type MaliciousFinding = {
   /** From the flagged package's own package.json "license" field, if resolvable. Informational
    * only — this rule does not evaluate license policy, that's a separate concern. */
   license?: string;
-  dependencyType: "direct" | "transitive";
+  /** "unknown" when no lockfile graph resolved this package (e.g. a lockfile type with no graph
+   * parser), rather than guessing and pointing triage at the wrong place. */
+  dependencyType: "direct" | "transitive" | "unknown";
   /** Present only when dependencyType is "transitive". Number of hops from a direct dependency. */
   depth?: number;
   /** Full chain of package names from the direct dependency down to this one, inclusive. */
   path?: string[];
-  packageManager: PackageManager;
+  /** "unknown" for a lockfile osv-scanner understands but this tool has no graph parser for —
+   * the finding is still reported, just without graph details. */
+  packageManager: PackageManager | "unknown";
   /** Path (relative to repo root) of the workspace/project this was found in. */
   workspace: string;
   /** Best-effort publisher info pulled from the npm registry, kept as its own nested object
@@ -56,8 +60,22 @@ export type ScanReport = {
    * in — not every discoverable workspace project. Omits an entry rather than guessing when a
    * project has no version field. */
   projectVersions: Record<string, string>;
+  /** What osv-scanner actually checked. Without this, a scan that covered nothing would look
+   * identical to a clean one. */
+  coverage: ScanCoverage;
   findings: MaliciousFinding[];
   suppressed: SuppressedFinding[];
+};
+
+export type ScannedLockfile = {
+  /** Relative to the scanned root, so reports don't leak absolute local paths. */
+  path: string;
+  packageCount: number;
+};
+
+export type ScanCoverage = {
+  packageCount: number;
+  lockfiles: ScannedLockfile[];
 };
 
 /** Suppresses a known-malicious match the team has explicitly accepted as risk. `reason` is

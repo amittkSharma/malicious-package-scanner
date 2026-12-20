@@ -6,8 +6,13 @@ const MALICIOUS_ID_PREFIX = "MAL-";
 export function parseOsvOutput(rawJson) {
     const parsed = JSON.parse(rawJson);
     const matches = [];
+    const lockfiles = [];
     for (const result of parsed.results ?? []) {
         const lockfilePath = result.source?.path ?? "";
+        lockfiles.push({
+            path: lockfilePath,
+            packageCount: result.packages?.length ?? 0,
+        });
         for (const pkg of result.packages ?? []) {
             const dependency = pkg.package?.name;
             const version = pkg.package?.version;
@@ -29,5 +34,5 @@ export function parseOsvOutput(rawJson) {
             }
         }
     }
-    return matches;
+    return { matches, lockfiles };
 }

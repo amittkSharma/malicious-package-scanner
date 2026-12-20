@@ -40,9 +40,19 @@ function projectLabel(workspace: string, report: ScanReport): string {
 }
 
 function formatDependencyType(finding: MaliciousFinding): string {
-  return finding.dependencyType === "direct"
-    ? "direct"
-    : `transitive (depth ${finding.depth})`;
+  return finding.dependencyType === "transitive"
+    ? `transitive (depth ${finding.depth})`
+    : finding.dependencyType;
+}
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/** "203 packages in 1 lockfile": what was actually checked, so a clean result can be told
+ * apart from a scan that covered nothing. */
+export function formatCoverage(report: ScanReport): string {
+  return `${plural(report.coverage.packageCount, "package")} in ${plural(report.coverage.lockfiles.length, "lockfile")}`;
 }
 
 function formatPath(finding: MaliciousFinding): string {
@@ -62,11 +72,17 @@ function formatContact(finding: MaliciousFinding): string {
   return finding.packageMetadata?.contact ?? "unknown";
 }
 
-/** Markdown table cells break if a value contains "|" or a newline (both technically legal in
- * an advisory summary or override reason) — escape/flatten those rather than corrupting the
- * table layout. */
+/** Every cell value can come from untrusted data (advisory text, a malicious package's own
+ * manifest, override config). Backslash-escape the characters that would end the cell or start
+ * a link, image, HTML tag or emphasis, and flatten newlines, so a value always renders as
+ * literal text in its own cell. */
 function escapeMarkdownCell(value: string): string {
-  return value.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+  return value.replace(/[\\`*_[\]<>|!]/g, "\\$&").replace(/\r?\n/g, " ");
+}
+
+/** Cells must already be escaped — the advisory cell is the only one that is a link. */
+function markdownRow(cells: readonly string[]): string {
+  return `| ${cells.join(" | ")} |`;
 }
 
 /** JSON is the source of truth other tooling (CI gates, dashboards) consumes — render the
@@ -85,7 +101,24 @@ function findingsTableLines(findings: MaliciousFinding[]): string[] {
   ];
   for (const finding of findings) {
     lines.push(
-      `| ${finding.dependency} | ${finding.version} | ${formatDependencyType(finding)} | ${formatPath(finding)} | ${finding.license ?? "unknown"} | ${finding.packageManager} | ${finding.workspace} | [${finding.advisoryId}](${finding.advisoryUrl}) | ${escapeMarkdownCell(finding.reason)} | ${escapeMarkdownCell(formatAuthor(finding))} | ${finding.packageMetadata?.repositoryUrl ?? "unknown"} | ${escapeMarkdownCell(formatContact(finding))} |`,
+      markdownRow([
+        ...[
+          finding.dependency,
+          finding.version,
+          formatDependencyType(finding),
+          formatPath(finding),
+          finding.license ?? "unknown",
+          finding.packageManager,
+          finding.workspace,
+        ].map(escapeMarkdownCell),
+        `[${escapeMarkdownCell(finding.advisoryId)}](${finding.advisoryUrl})`,
+        ...[
+          finding.reason,
+          formatAuthor(finding),
+          finding.packageMetadata?.repositoryUrl ?? "unknown",
+          formatContact(finding),
+        ].map(escapeMarkdownCell),
+      ]),
     );
   }
   lines.push("");
@@ -102,7 +135,17 @@ function suppressedTableLines(suppressed: ScanReport["suppressed"]): string[] {
   ];
   for (const { finding, override } of suppressed) {
     lines.push(
-      `| ${finding.dependency} | ${finding.version} | ${escapeMarkdownCell(override.reason)} | ${override.expiresAt ?? "never"} | ${escapeMarkdownCell(formatAuthor(finding))} | ${finding.packageMetadata?.repositoryUrl ?? "unknown"} | ${escapeMarkdownCell(formatContact(finding))} |`,
+      markdownRow(
+        [
+          finding.dependency,
+          finding.version,
+          override.reason,
+          override.expiresAt ?? "never",
+          formatAuthor(finding),
+          finding.packageMetadata?.repositoryUrl ?? "unknown",
+          formatContact(finding),
+        ].map(escapeMarkdownCell),
+      ),
     );
   }
   lines.push("");
@@ -114,8 +157,9 @@ export function renderMarkdown(report: ScanReport): string {
   lines.push(
     "# Malicious Package Scan Report",
     "",
-    `Repository: ${repositoryLabel(report)}`,
+    `Repository: ${escapeMarkdownCell(repositoryLabel(report))}`,
     `Generated: ${report.generatedAt}`,
+    `Scanned: ${formatCoverage(report)}`,
     "",
   );
 
@@ -190,7 +234,7 @@ function renderFindingsTable(findings: MaliciousFinding[]): string {
         <td>${escapeHtml(finding.license ?? "unknown")}</td>
         <td>${escapeHtml(finding.packageManager)}</td>
         <td>${escapeHtml(finding.workspace)}</td>
-        <td><a href="${escapeHtml(finding.advisoryUrl)}">${escapeHtml(finding.advisoryId)}</a></td>
+        <td>${renderLink(finding.advisoryUrl, finding.advisoryId)}</td>
         <td>${escapeHtml(finding.reason)}</td>
         <td>${escapeHtml(formatAuthor(finding))}</td>
         <td>${renderRepositoryCell(finding)}</td>
@@ -211,11 +255,26 @@ function renderFindingsTable(findings: MaliciousFinding[]): string {
     </table>`;
 }
 
+function isHttpsUrl(value: string): boolean {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/** Escaping alone doesn't make an href safe — a "javascript:" URL survives it. URLs can come from
+ * a malicious package's own manifest, so only https: ever becomes a link; anything else renders
+ * as plain text. */
+function renderLink(url: string, text: string): string {
+  return isHttpsUrl(url)
+    ? `<a href="${escapeHtml(url)}">${escapeHtml(text)}</a>`
+    : escapeHtml(text);
+}
+
 function renderRepositoryCell(finding: MaliciousFinding): string {
   const url = finding.packageMetadata?.repositoryUrl;
-  return url
-    ? `<a href="${escapeHtml(url)}">${escapeHtml(url)}</a>`
-    : "unknown";
+  return url ? renderLink(url, url) : "unknown";
 }
 
 function renderSuppressedTable(suppressed: ScanReport["suppressed"]): string {
@@ -308,6 +367,7 @@ export function renderHtml(report: ScanReport): string {
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
   <title>Malicious Package Scan Report</title>
   <style>
     body { font-family: system-ui, sans-serif; margin: 2rem; color: #1a1a1a; }
@@ -328,7 +388,7 @@ export function renderHtml(report: ScanReport): string {
 </head>
 <body>
   <h1>Malicious Package Scan Report</h1>
-  <p class="meta">Repository: ${escapeHtml(repositoryLabel(report))}<br>Generated: ${escapeHtml(report.generatedAt)}</p>
+  <p class="meta">Repository: ${escapeHtml(repositoryLabel(report))}<br>Generated: ${escapeHtml(report.generatedAt)}<br>Scanned: ${escapeHtml(formatCoverage(report))}</p>
   ${
     isCleanScan
       ? renderCleanScanBanner()

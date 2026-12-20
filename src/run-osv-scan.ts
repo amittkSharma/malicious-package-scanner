@@ -2,8 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolveOsvScannerCommand } from "./osv-binary.js";
 import { isCacheStale, resolveCacheDir } from "./osv-cache.js";
-import { parseOsvOutput } from "./parse-osv-output.js";
-import type { RawMaliciousMatch } from "./types.js";
+import { type OsvScanResult, parseOsvOutput } from "./parse-osv-output.js";
 
 export type RunOsvScanOptions = {
   rootDir: string;
@@ -14,7 +13,7 @@ export type RunOsvScanOptions = {
 /** osv-scanner exits 1 when it finds vulnerabilities (that's the whole point — CI should fail),
  * and non-1/0 for actual execution errors. execFileSync throws on any non-zero exit, so both
  * cases arrive as a caught error; only exit 1 is "findings, not a failure." */
-export function runOsvScan(options: RunOsvScanOptions): RawMaliciousMatch[] {
+export function runOsvScan(options: RunOsvScanOptions): OsvScanResult {
   if (!existsSync(options.rootDir)) {
     throw new Error(`Directory not found: ${options.rootDir}`);
   }
@@ -32,6 +31,9 @@ export function runOsvScan(options: RunOsvScanOptions): RawMaliciousMatch[] {
     "--format",
     "json",
     "--offline-vulnerabilities",
+    // Without this, a clean scan's JSON has no results at all — indistinguishable from a scan
+    // that found nothing to check. Listing every package is what makes coverage provable.
+    "--all-packages",
   ];
   if (stale && !options.offline) {
     args.push("--download-offline-databases");

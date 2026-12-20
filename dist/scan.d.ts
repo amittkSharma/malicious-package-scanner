@@ -12,5 +12,5 @@ export declare function runScan(options: RunScanOptions): Promise<ScanReport>;
  * independently actionable finding (project A's team needs to know just as much as project B's),
  * so one match fans out into one MaliciousFinding per project whose graph actually uses it. If no
  * project's graph resolved the edge (e.g. an optional/peer-only edge our resolver doesn't walk),
- * it's still reported once, just without depth/path/license, rather than silently dropped. */
-export declare function toFindings(match: RawMaliciousMatch, packageManager: PackageManager, rootDir: string, projectGraphs: Map<string, DependencyGraph>): MaliciousFinding[];
+ * it's still reported once, as dependencyType "unknown", rather than silently dropped. */
+export declare function toFindings(match: RawMaliciousMatch, packageManager: MaliciousFinding["packageManager"], rootDir: string, projectGraphs: Map<string, DependencyGraph>): MaliciousFinding[];

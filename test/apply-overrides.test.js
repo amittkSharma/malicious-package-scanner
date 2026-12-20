@@ -72,3 +72,14 @@ test("future-dated expiry still suppresses", () => {
   assert.equal(active.length, 0);
   assert.equal(suppressed.length, 1);
 });
+
+test("override with an unparseable expiresAt is treated as expired, never as permanent", () => {
+  const override = {
+    name: "evil-lib",
+    reason: "accepted risk",
+    expiresAt: "31-12-2099",
+  };
+  const { active, suppressed } = applyOverrides([baseFinding], [override]);
+  assert.equal(active.length, 1);
+  assert.equal(suppressed.length, 0);
+});

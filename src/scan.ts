@@ -13,6 +13,8 @@ import type {
   MaliciousFinding,
   PackageManager,
   RawMaliciousMatch,
+  ScanCoverage,
+  ScannedLockfile,
   ScannerConfig,
   ScanReport,
   SuppressedFinding,
@@ -129,23 +131,45 @@ async function enrichWithPackageMetadata(
   );
 }
 
+function toCoverage(
+  rootDir: string,
+  lockfiles: readonly ScannedLockfile[],
+): ScanCoverage {
+  return {
+    packageCount: lockfiles.reduce((sum, l) => sum + l.packageCount, 0),
+    lockfiles: lockfiles.map((l) => ({
+      path: path.relative(rootDir, l.path),
+      packageCount: l.packageCount,
+    })),
+  };
+}
+
 /** One osv-scanner pass over the whole rootDir, then per-lockfile graph enrichment
  * (direct/transitive/depth/path/license), then override filtering. Graphs are built once per
  * lockfile and reused across all matches found in it. */
 export async function runScan(options: RunScanOptions): Promise<ScanReport> {
-  const matches = runOsvScan({
+  const { matches, lockfiles } = runOsvScan({
     rootDir: options.rootDir,
     cacheTtlHours: options.config.cacheTtlHours,
     offline: options.config.offline,
   });
+
+  const coverage = toCoverage(options.rootDir, lockfiles);
+  if (coverage.packageCount === 0) {
+    throw new Error(
+      `osv-scanner checked 0 packages under ${options.rootDir}, so this can't be reported as a clean result. Make sure your lockfile is present and lists your dependencies.`,
+    );
+  }
 
   const graphCache = new Map<string, Map<string, DependencyGraph>>();
   const findings: MaliciousFinding[] = [];
 
   for (const match of matches) {
     const packageManager = detectPackageManager(match.lockfilePath);
+    // Only an explicitly excluded manager may skip a match. A lockfile type without a graph
+    // parser is still reported (without graph details) — never silently dropped.
     if (
-      !packageManager ||
+      packageManager &&
       !options.config.packageManagers.includes(packageManager)
     ) {
       continue;
@@ -153,12 +177,19 @@ export async function runScan(options: RunScanOptions): Promise<ScanReport> {
 
     let projectGraphs = graphCache.get(match.lockfilePath);
     if (!projectGraphs) {
-      projectGraphs = loadGraph(match.lockfilePath, packageManager);
+      projectGraphs = packageManager
+        ? loadGraph(match.lockfilePath, packageManager)
+        : new Map();
       graphCache.set(match.lockfilePath, projectGraphs);
     }
 
     findings.push(
-      ...toFindings(match, packageManager, options.rootDir, projectGraphs),
+      ...toFindings(
+        match,
+        packageManager ?? "unknown",
+        options.rootDir,
+        projectGraphs,
+      ),
     );
   }
 
@@ -182,6 +213,7 @@ export async function runScan(options: RunScanOptions): Promise<ScanReport> {
       options.rootDir,
       referencedWorkspaces,
     ),
+    coverage,
     findings: active,
     suppressed,
   };
@@ -191,10 +223,10 @@ export async function runScan(options: RunScanOptions): Promise<ScanReport> {
  * independently actionable finding (project A's team needs to know just as much as project B's),
  * so one match fans out into one MaliciousFinding per project whose graph actually uses it. If no
  * project's graph resolved the edge (e.g. an optional/peer-only edge our resolver doesn't walk),
- * it's still reported once, just without depth/path/license, rather than silently dropped. */
+ * it's still reported once, as dependencyType "unknown", rather than silently dropped. */
 export function toFindings(
   match: RawMaliciousMatch,
-  packageManager: PackageManager,
+  packageManager: MaliciousFinding["packageManager"],
   rootDir: string,
   projectGraphs: Map<string, DependencyGraph>,
 ): MaliciousFinding[] {
@@ -233,7 +265,7 @@ function joinWorkspace(lockfileWorkspace: string, projectPath: string): string {
 
 function buildFinding(
   match: RawMaliciousMatch,
-  packageManager: PackageManager,
+  packageManager: MaliciousFinding["packageManager"],
   workspace: string,
   graphEntry: DependencyGraphEntry | undefined,
 ): MaliciousFinding {
@@ -243,7 +275,7 @@ function buildFinding(
     advisoryUrl: match.advisoryUrl,
     dependency: match.dependency,
     version: match.version,
-    dependencyType: graphEntry?.dependencyType ?? "transitive",
+    dependencyType: graphEntry?.dependencyType ?? "unknown",
     depth: graphEntry?.depth,
     path: graphEntry?.path,
     license: graphEntry?.license,

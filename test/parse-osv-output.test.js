@@ -42,7 +42,7 @@ const REAL_SHAPE_OUTPUT = JSON.stringify({
 });
 
 test("extracts only MAL- prefixed findings, ignores regular CVE/GHSA entries", () => {
-  const matches = parseOsvOutput(REAL_SHAPE_OUTPUT);
+  const { matches } = parseOsvOutput(REAL_SHAPE_OUTPUT);
   assert.equal(matches.length, 1);
   assert.equal(matches[0].dependency, "unsafe-malicious-package");
   assert.equal(matches[0].version, "1.0.2");
@@ -54,8 +54,18 @@ test("extracts only MAL- prefixed findings, ignores regular CVE/GHSA entries", (
   assert.equal(matches[0].lockfilePath, "/tmp/osv-fixture/package-lock.json");
 });
 
-test("no results: empty array, no throw", () => {
-  assert.deepEqual(parseOsvOutput(JSON.stringify({})), []);
+test("counts every scanned package per lockfile, not just the flagged ones", () => {
+  const { lockfiles } = parseOsvOutput(REAL_SHAPE_OUTPUT);
+  assert.deepEqual(lockfiles, [
+    { path: "/tmp/osv-fixture/package-lock.json", packageCount: 3 },
+  ]);
+});
+
+test("no results: no matches and no lockfiles, no throw", () => {
+  assert.deepEqual(parseOsvOutput(JSON.stringify({})), {
+    matches: [],
+    lockfiles: [],
+  });
 });
 
 test("package with no vulnerabilities array: skipped without error", () => {
@@ -67,5 +77,5 @@ test("package with no vulnerabilities array: skipped without error", () => {
       },
     ],
   });
-  assert.deepEqual(parseOsvOutput(output), []);
+  assert.deepEqual(parseOsvOutput(output).matches, []);
 });

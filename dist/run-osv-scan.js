@@ -23,6 +23,9 @@ export function runOsvScan(options) {
         "--format",
         "json",
         "--offline-vulnerabilities",
+        // Without this, a clean scan's JSON has no results at all — indistinguishable from a scan
+        // that found nothing to check. Listing every package is what makes coverage provable.
+        "--all-packages",
     ];
     if (stale && !options.offline) {
         args.push("--download-offline-databases");

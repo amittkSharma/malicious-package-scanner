@@ -24,8 +24,10 @@ function matchingActiveOverride(finding, overrides, now) {
             override.version !== finding.version) {
             return false;
         }
+        // Written as "not after now" rather than "<= now": an unparseable date is an Invalid Date,
+        // which compares false both ways, so it must count as expired, never as permanent.
         if (override.expiresAt !== undefined &&
-            new Date(override.expiresAt) <= now) {
+            !(new Date(override.expiresAt) > now)) {
             return false;
         }
         return true;

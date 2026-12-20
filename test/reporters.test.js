@@ -36,6 +36,10 @@ const REPORT = {
   generatedAt: "2026-09-27T00:00:00.000Z",
   repository: "example-repo",
   projectVersions: { ".": "1.0.0", "packages/api": "2.3.0" },
+  coverage: {
+    packageCount: 203,
+    lockfiles: [{ path: "package-lock.json", packageCount: 203 }],
+  },
   findings: [DIRECT_FINDING, TRANSITIVE_FINDING],
   suppressed: [
     {
@@ -53,6 +57,10 @@ const EMPTY_REPORT = {
   generatedAt: "2026-09-27T00:00:00.000Z",
   repository: "example-repo",
   projectVersions: { ".": "0.1.0" },
+  coverage: {
+    packageCount: 1,
+    lockfiles: [{ path: "package-lock.json", packageCount: 1 }],
+  },
   findings: [],
   suppressed: [],
 };
@@ -166,6 +174,7 @@ const SINGLE_WORKSPACE_REPORT = {
   generatedAt: "2026-09-27T00:00:00.000Z",
   repository: "example-repo",
   projectVersions: { ".": "1.0.0" },
+  coverage: REPORT.coverage,
   findings: [DIRECT_FINDING, { ...TRANSITIVE_FINDING, workspace: "." }],
   suppressed: [],
 };
@@ -212,4 +221,69 @@ test("renderHtml: project sections are open by default so nothing is hidden with
 test("renderHtml: a single workspace renders flat, no collapsible project sections", () => {
   const html = renderHtml(SINGLE_WORKSPACE_REPORT);
   assert.equal(html.includes('<details class="project"'), false);
+});
+
+const HOSTILE_FINDING = {
+  ...DIRECT_FINDING,
+  dependency: "pkg|name",
+  version: "1.0.0|x",
+  workspace: "packages/[evil](https://evil.example)",
+  license: "MIT|*bold*",
+  reason: "See [docs](https://evil.example) and <img src=x>",
+  packageMetadata: {
+    author: "Mallory",
+    repositoryUrl: "javascript:alert(document.cookie)",
+    contact: "mallory@example.com",
+  },
+};
+const HOSTILE_REPORT = {
+  ...REPORT,
+  findings: [HOSTILE_FINDING],
+  suppressed: [],
+};
+
+test("renderHtml: a non-https repository URL from package data is never rendered as a link", () => {
+  const html = renderHtml(HOSTILE_REPORT);
+  assert.equal(html.includes('href="javascript:'), false);
+  assert.match(html, /<td>javascript:alert\(document\.cookie\)<\/td>/);
+});
+
+test("renderHtml: sets a Content-Security-Policy that blocks scripts", () => {
+  const html = renderHtml(REPORT);
+  assert.match(
+    html,
+    /<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">/,
+  );
+});
+
+test("renderMarkdown: every cell from package data is escaped, so it can't break the table or inject links", () => {
+  const md = renderMarkdown(HOSTILE_REPORT);
+  assert.match(md, /\| pkg\\\|name \| 1\.0\.0\\\|x \|/);
+  assert.match(md, /MIT\\\|\\\*bold\\\*/);
+  assert.match(md, /packages\/\\\[evil\\\]/);
+  assert.match(
+    md,
+    /See \\\[docs\\\]\(https:\/\/evil\.example\) and \\<img src=x\\>/,
+  );
+  assert.equal(md.includes("[evil](https://evil.example)"), false);
+  assert.equal(md.includes("javascript:alert(document.cookie)"), true);
+  assert.equal(md.includes("](javascript:"), false);
+});
+
+test("renderMarkdown and renderHtml: header states how many packages and lockfiles were scanned", () => {
+  assert.match(renderMarkdown(REPORT), /Scanned: 203 packages in 1 lockfile\n/);
+  assert.match(renderHtml(REPORT), /Scanned: 203 packages in 1 lockfile<\/p>/);
+  assert.match(
+    renderMarkdown(EMPTY_REPORT),
+    /Scanned: 1 package in 1 lockfile\n/,
+  );
+});
+
+test("renderMarkdown: a finding no graph could place shows type unknown", () => {
+  const md = renderMarkdown({
+    ...REPORT,
+    findings: [{ ...DIRECT_FINDING, dependencyType: "unknown" }],
+    suppressed: [],
+  });
+  assert.match(md, /\| 1\.0\.2 \| unknown \|/);
 });
