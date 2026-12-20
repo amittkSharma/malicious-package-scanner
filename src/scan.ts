@@ -37,10 +37,8 @@ export function detectPackageManager(
   return LOCKFILE_PACKAGE_MANAGERS[path.basename(lockfilePath)];
 }
 
-/** Keyed by workspace project path relative to the lockfile's own directory ("." for the root
- * project). A single-package repo always comes back as a one-entry map — a monorepo is simply
- * whatever has more than one, so nothing upstream needs to detect "is this a monorepo" as a
- * separate step. */
+/** One dependency graph per project, keyed by its path relative to the lockfile's directory
+ * ("." for the root). A single-project repo is simply a one-entry map. */
 function loadGraph(
   lockfilePath: string,
   packageManager: PackageManager,
@@ -81,17 +79,13 @@ function readPackageJsonField(
   }
 }
 
-/** Prefers the root package.json's own "name" field (works for both a single package and a
- * monorepo's root manifest); falls back to the directory name if there's no package.json or it
- * has no "name" field, rather than failing the whole scan over a cosmetic detail. */
+/** The root package.json "name", falling back to the directory name rather than failing. */
 function resolveRepositoryName(rootDir: string): string {
   return readPackageJsonField(rootDir, "name") ?? path.basename(rootDir);
 }
 
-/** One version lookup per workspace actually referenced by a finding/suppression, plus the root
- * ("."), so both a monorepo's per-project sections and a single-package repo's own header can
- * show "what version of this did we scan" without a separate workspace-discovery pass. Omits an
- * entry rather than guessing when a project has no version field. */
+/** package.json "version" of the root and of each given workspace; missing versions are left
+ * out. */
 function resolveProjectVersions(
   rootDir: string,
   workspaces: Iterable<string>,
@@ -224,11 +218,9 @@ export async function runScan(options: RunScanOptions): Promise<ScanReport> {
   };
 }
 
-/** A malicious dependency can be used by several workspace projects at once — each is an
- * independently actionable finding (project A's team needs to know just as much as project B's),
- * so one match fans out into one MaliciousFinding per project whose graph actually uses it. If no
- * project's graph resolved the edge (e.g. an optional/peer-only edge our resolver doesn't walk),
- * it's still reported once, as dependencyType "unknown", rather than silently dropped. */
+/** One finding per project that uses the matched package, since each project's team has to act.
+ * If no project's graph reaches it (e.g. a peer-only edge, or a lockfile without a graph
+ * parser), it is still reported once with dependencyType "unknown", never dropped. */
 export function toFindings(
   match: RawMaliciousMatch,
   packageManager: MaliciousFinding["packageManager"],

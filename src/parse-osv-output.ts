@@ -2,9 +2,7 @@ import type { RawMaliciousMatch, ScannedLockfile } from "./types.js";
 
 const MALICIOUS_ID_PREFIX = "MAL-";
 
-/** osv-scanner's `scan source --format json` shape (fields we actually read — the real output
- * carries much more per vulnerability, e.g. full `affected` ranges/evidence, that this rule has
- * no use for). Verified against a real `osv-scanner` v2.6.0 run, not guessed from docs. */
+/** The fields read from osv-scanner 2.x `scan source --format json` output. */
 type OsvScanOutput = {
   results: {
     source?: { path?: string };
@@ -25,10 +23,8 @@ export type OsvScanResult = {
   lockfiles: ScannedLockfile[];
 };
 
-/** osv-scanner reports every advisory type (CVE/GHSA/RUSTSEC/MAL-) undifferentiated in the same
- * `vulnerabilities` array — it does not flag known-malicious packages distinctly. This rule only
- * cares about the MAL- ones; anything else is a regular vulnerability finding, out of scope
- * here. */
+/** osv-scanner lists every advisory type (CVE, GHSA, MAL-, …) together; only MAL- advisories
+ * (known-malicious packages) are kept. */
 export function parseOsvOutput(rawJson: string): OsvScanResult {
   const parsed = parseScanOutput(rawJson);
   const matches: RawMaliciousMatch[] = [];

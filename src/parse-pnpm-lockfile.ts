@@ -33,12 +33,8 @@ function splitSnapshotKey(key: string): { name: string; plainVersion: string } {
   return { name, plainVersion: rest.split("(")[0] };
 }
 
-/** pnpm-lock.yaml already stores fully-resolved dependency edges (importers' dependency values
- * and each snapshot's own "dependencies" map both give exact versions, not ranges), so unlike
- * yarn there's no descriptor lookup needed — a key is just reconstructed as `${name}@${version}`
- * and looked up directly. `importers` is keyed by every workspace project's own relative path
- * (root is "."), so a single-package repo and a pnpm workspace are handled the same way — the
- * loop below just runs once for the former. */
+/** pnpm-lock.yaml (v9) stores exact versions on every edge, so a snapshot key is simply
+ * `${name}@${version}`. `importers` lists every workspace project by path (root is "."). */
 export function parsePnpmLockfileGraph(
   pnpmLockContent: string,
 ): Map<string, DependencyGraph> {

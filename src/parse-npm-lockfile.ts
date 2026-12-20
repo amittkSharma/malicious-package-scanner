@@ -17,12 +17,9 @@ type NpmLockfileV3 = {
   packages?: Record<string, NpmPackageEntry>;
 };
 
-/** npm's own resolution rule: nearest node_modules wins. Given the physical path key of the
- * requiring package, check its own nested node_modules first, then walk up one node_modules
- * level at a time until reaching the project root. This is required because npm hoists
- * dependencies for deduplication — a package's *physical* nesting depth is not the same as its
- * *logical* depth in the dependency graph, which is why we can't just count node_modules
- * segments in the key and have to actually replay this walk. */
+/** npm's resolution rule: the nearest node_modules wins. Starting at the requiring package's
+ * own node_modules, walk up one level at a time to the project root. Hoisting means physical
+ * nesting doesn't match logical depth, so the walk has to be replayed. */
 function resolveNearest(
   packages: Record<string, NpmPackageEntry>,
   fromKey: string,
@@ -43,10 +40,8 @@ function resolveNearest(
   }
 }
 
-/** npm workspace projects show up as extra top-level `packages` keys matching their own relative
- * path (e.g. "packages/foo") — distinct from installed deps, which always live under a
- * "node_modules/" key. The root project's own key is the empty string. No glob expansion of
- * package.json's "workspaces" field is needed: the lockfile has already resolved it. */
+/** Workspace projects are the `packages` keys outside node_modules (e.g. "packages/foo"); the
+ * root project's key is "". */
 function listProjectKeys(packages: Record<string, NpmPackageEntry>): string[] {
   return [
     "",

@@ -41,14 +41,10 @@ export type ScanReport = {
    * hash pinned in the package on every run. "OSV_SCANNER_PATH": the user's binary, checked for
    * a supported version only. */
   osvScanner: { version: string; source: "pinned" | "OSV_SCANNER_PATH" };
-  /** Scanned repo's name — from its root package.json "name" field, or the directory's own
-   * name if that's missing. Lets a report be identified on its own, without needing the
-   * --root path it was generated from. */
+  /** Root package.json "name", or the directory name if there is none. */
   repository: string;
-  /** Each project's own package.json "version", keyed by workspace path ("." for the repo
-   * root). Only covers the root plus whatever workspace a finding/suppression actually landed
-   * in — not every discoverable workspace project. Omits an entry rather than guessing when a
-   * project has no version field. */
+  /** package.json "version" of the root (".") and of each project with a finding or
+   * suppression, keyed by workspace path. Projects without a version are left out. */
   projectVersions: Record<string, string>;
   /** What osv-scanner actually checked. Without this, a scan that covered nothing would look
    * identical to a clean one. */
@@ -81,9 +77,8 @@ export type MaliciousPackageOverride = {
   expiresAt: string;
 };
 
-/** What the OSV integration produces: a MAL- match with no graph info yet. The lockfile graph
- * walker (npm/yarn/pnpm-specific) fills in dependencyType/depth/path afterwards — osv-
- * scanner's own output has no notion of "direct vs transitive" for these ecosystems. */
+/** A MAL- match as osv-scanner reports it. osv-scanner doesn't say whether a package is direct
+ * or transitive, so the lockfile graph adds that afterwards. */
 export type RawMaliciousMatch = {
   advisoryId: string;
   reason: string;
@@ -94,10 +89,7 @@ export type RawMaliciousMatch = {
   lockfilePath: string;
 };
 
-/** Everything a lockfile graph walker knows about one resolved package install, keyed by
- * `${name}@${version}` in a DependencyGraph. Mirrors the matching fields on MaliciousFinding —
- * the CLI enrichment step just copies these over once osv-scanner's flat match list is joined
- * against the graph. */
+/** How one installed package is reached from a project; copied onto its MaliciousFinding. */
 export type DependencyGraphEntry = {
   dependencyType: "direct" | "transitive";
   /** Present only when dependencyType is "transitive". */
@@ -106,9 +98,8 @@ export type DependencyGraphEntry = {
   path: string[];
 };
 
-/** Keyed by `${name}@${version}` — the same package name can appear multiple times in a tree at
- * different versions (dependency conflicts), each with its own depth/path, so name alone can't
- * be the key. */
+/** Keyed by `${name}@${version}`: one package can be installed at several versions, each with
+ * its own depth and path. */
 export type DependencyGraph = Map<string, DependencyGraphEntry>;
 
 export type ScannerConfig = {

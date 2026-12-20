@@ -94,10 +94,8 @@ function parseYarnLock(content: string): Map<string, YarnEntry> {
   return entries;
 }
 
-/** yarn.lock is one flat descriptor map shared by every workspace project — there's no
- * per-project resolution rule to vary, only which package.json's own dependencies to start the
- * walk from. `projects` is every workspace project's own package.json content (root included,
- * as "."), discovered separately since yarn.lock itself carries no workspace information. */
+/** Classic (v1) yarn.lock doesn't list workspace projects, so each project's direct
+ * dependencies come from its own package.json (`projects`, root included as "."). */
 export function parseYarnLockfileGraph(
   yarnLockContent: string,
   projects: WorkspaceProject[],

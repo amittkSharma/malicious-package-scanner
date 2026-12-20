@@ -5,10 +5,9 @@ export type WorkspaceProject = { path: string; packageJsonContent: string };
 
 type WorkspacesField = string[] | { packages?: string[] } | undefined;
 
-/** Expands npm/yarn's package.json "workspaces" field into concrete project directories.
- * Supports exact paths ("packages/foo") and single-level globs ("packages/*") — the two forms
- * that cover the overwhelming majority of real-world configs. Nested/negated globs ("**", "!...")
- * are not expanded; add if a real workspace config needs them. */
+/** Expands package.json "workspaces" into project directories.
+ * ponytail: exact paths and one-level globs ("packages/*") only; "**" and "!" patterns aren't
+ * expanded. Add them if a real Yarn 1 workspace needs them. */
 function expandWorkspaceGlobs(rootDir: string, patterns: string[]): string[] {
   const projectPaths: string[] = [];
   for (const pattern of patterns) {
@@ -35,10 +34,8 @@ function expandWorkspaceGlobs(rootDir: string, patterns: string[]): string[] {
   return projectPaths;
 }
 
-/** yarn.lock carries no notion of which workspace project owns which direct dependency — that
- * only lives in package.json's "workspaces" field and each project's own package.json. npm and
- * pnpm don't need this: their lockfiles already self-describe every workspace project (see
- * parse-npm-lockfile.ts / parse-pnpm-lockfile.ts). */
+/** Every project's package.json for a classic (v1) yarn.lock, which doesn't list workspace
+ * projects itself. npm, pnpm and Yarn 2+ lockfiles do, so they don't need this. */
 export function discoverWorkspaceProjects(rootDir: string): WorkspaceProject[] {
   const rootPackageJsonContent = readFileSync(
     path.join(rootDir, "package.json"),
