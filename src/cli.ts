@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isPositiveNumber, loadConfig } from "./config.js";
 import { ScannerUnavailableError } from "./osv-binary.js";
@@ -26,7 +26,8 @@ const USAGE = `Usage: malicious-package-scanner [options]
 
 Options:
   --root <dir>          Directory to scan (default: current directory)
-  --config <path>       Config file path (default: <root>/malicious-package-scanner.config.json)
+  --config <path>       Config file path, relative to the current directory
+                        (default: <root>/malicious-package-scanner.config.json)
   --format <list>       Comma-separated: text,json,markdown,html, or "all" (default: text)
   --output <basePath>   Write "<basePath>.<ext>" per format instead of printing to stdout
   --offline             Never attempt a network refresh of the OSV database
@@ -191,6 +192,7 @@ async function main(): Promise<void> {
     const rendered = RENDERERS[format](report);
     if (options.outputBasePath) {
       const filePath = `${options.outputBasePath}.${FORMAT_EXTENSIONS[format]}`;
+      mkdirSync(path.dirname(filePath), { recursive: true });
       writeFileSync(filePath, rendered);
       process.stderr.write(`Wrote ${filePath}\n`);
     } else {

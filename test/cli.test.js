@@ -135,3 +135,17 @@ test("cli: --help documents the exit codes", () => {
     /Exit codes:\n {2}0 {2}no known-malicious packages\n {2}1 {2}known-malicious packages found\n {2}2 {2}usage, config or scan error\n {2}3 {2}osv-scanner binary unavailable/,
   );
 });
+
+test("cli: --output creates missing directories", () => {
+  const rootDir = mkdtempSync(path.join(tmpdir(), "cli-root-"));
+  const base = path.join(rootDir, "reports", "nested", "scan");
+  const result = runCli(
+    ["--root", rootDir, "--format", "json", "--output", base],
+    maliciousOutput(rootDir),
+  );
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(
+    JSON.parse(readFileSync(`${base}.json`, "utf8")).findings.length,
+    1,
+  );
+});

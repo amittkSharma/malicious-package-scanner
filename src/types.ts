@@ -114,7 +114,6 @@ export type ScannerConfig = {
   cacheTtlHours?: number;
   /** Fail the scan when the advisory database is older than this (e.g. with offline). */
   maxDatabaseAgeHours?: number;
-  /** Never attempt a network refresh — scan against whatever is already cached (or the bundled
-   * fallback snapshot, if the cache has never been populated). */
+  /** Never attempt a network refresh — scan against whatever is already cached. */
   offline?: boolean;
 };
