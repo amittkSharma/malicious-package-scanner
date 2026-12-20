@@ -8,15 +8,9 @@ const DIRECT_FINDING = {
   advisoryUrl: "https://osv.dev/vulnerability/MAL-2026-6486",
   dependency: "unsafe-malicious-package",
   version: "1.0.2",
-  license: "MIT",
   dependencyType: "direct",
   packageManager: "npm",
   workspace: ".",
-  packageMetadata: {
-    author: "Evil Corp",
-    repositoryUrl: "https://github.com/evil/unsafe-malicious-package",
-    contact: "evil@example.com",
-  },
 };
 
 const TRANSITIVE_FINDING = {
@@ -68,43 +62,6 @@ const EMPTY_REPORT = {
 test("renderJson round-trips the report as-is", () => {
   const parsed = JSON.parse(renderJson(REPORT));
   assert.deepEqual(parsed, REPORT);
-});
-
-test("renderJson: packageMetadata is a nested object, not flattened", () => {
-  const parsed = JSON.parse(renderJson(REPORT));
-  assert.deepEqual(parsed.findings[0].packageMetadata, {
-    author: "Evil Corp",
-    repositoryUrl: "https://github.com/evil/unsafe-malicious-package",
-    contact: "evil@example.com",
-  });
-});
-
-test("renderMarkdown: findings table shows author, package repository, and contact", () => {
-  const md = renderMarkdown(REPORT);
-  assert.match(
-    md,
-    /Evil Corp \| https:\/\/github\.com\/evil\/unsafe-malicious-package \| evil@example\.com/,
-  );
-});
-
-test("renderMarkdown: a finding with no fetched metadata shows unknown, not blank cells", () => {
-  const md = renderMarkdown(REPORT);
-  assert.match(md, /\| unknown \| unknown \| unknown \|/);
-});
-
-test("renderHtml: findings table shows author and contact, and links the package repository", () => {
-  const html = renderHtml(REPORT);
-  assert.match(html, /<td>Evil Corp<\/td>/);
-  assert.match(html, /<td>evil@example\.com<\/td>/);
-  assert.match(
-    html,
-    /<a href="https:\/\/github\.com\/evil\/unsafe-malicious-package">https:\/\/github\.com\/evil\/unsafe-malicious-package<\/a>/,
-  );
-});
-
-test("renderHtml: a finding with no fetched metadata shows unknown, not blank cells", () => {
-  const html = renderHtml(REPORT);
-  assert.match(html, /<td>unknown<\/td>/);
 });
 
 test("renderMarkdown: header names the scanned repository and its version", () => {
@@ -228,13 +185,9 @@ const HOSTILE_FINDING = {
   dependency: "pkg|name",
   version: "1.0.0|x",
   workspace: "packages/[evil](https://evil.example)",
-  license: "MIT|*bold*",
+  path: ["a", "*b*"],
   reason: "See [docs](https://evil.example) and <img src=x>",
-  packageMetadata: {
-    author: "Mallory",
-    repositoryUrl: "javascript:alert(document.cookie)",
-    contact: "mallory@example.com",
-  },
+  advisoryUrl: "javascript:alert(document.cookie)",
 };
 const HOSTILE_REPORT = {
   ...REPORT,
@@ -242,10 +195,10 @@ const HOSTILE_REPORT = {
   suppressed: [],
 };
 
-test("renderHtml: a non-https repository URL from package data is never rendered as a link", () => {
+test("renderHtml: a non-https URL is never rendered as a link", () => {
   const html = renderHtml(HOSTILE_REPORT);
   assert.equal(html.includes('href="javascript:'), false);
-  assert.match(html, /<td>javascript:alert\(document\.cookie\)<\/td>/);
+  assert.match(html, /<td>MAL-2026-6486<\/td>/);
 });
 
 test("renderHtml: sets a Content-Security-Policy that blocks scripts", () => {
@@ -259,15 +212,15 @@ test("renderHtml: sets a Content-Security-Policy that blocks scripts", () => {
 test("renderMarkdown: every cell from package data is escaped, so it can't break the table or inject links", () => {
   const md = renderMarkdown(HOSTILE_REPORT);
   assert.match(md, /\| pkg\\\|name \| 1\.0\.0\\\|x \|/);
-  assert.match(md, /MIT\\\|\\\*bold\\\*/);
+  assert.match(md, /a → \\\*b\\\*/);
   assert.match(md, /packages\/\\\[evil\\\]/);
   assert.match(
     md,
     /See \\\[docs\\\]\(https:\/\/evil\.example\) and \\<img src=x\\>/,
   );
   assert.equal(md.includes("[evil](https://evil.example)"), false);
-  assert.equal(md.includes("javascript:alert(document.cookie)"), true);
   assert.equal(md.includes("](javascript:"), false);
+  assert.match(md, /\| MAL-2026-6486 \|/);
 });
 
 test("renderMarkdown and renderHtml: header states how many packages and lockfiles were scanned", () => {

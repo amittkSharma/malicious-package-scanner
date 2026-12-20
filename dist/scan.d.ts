@@ -5,7 +5,7 @@ export type RunScanOptions = {
     config: Required<ScannerConfig>;
 };
 /** One osv-scanner pass over the whole rootDir, then per-lockfile graph enrichment
- * (direct/transitive/depth/path/license), then override filtering. Graphs are built once per
+ * (direct/transitive/depth/path), then override filtering. Graphs are built once per
  * lockfile and reused across all matches found in it. */
 export declare function runScan(options: RunScanOptions): Promise<ScanReport>;
 /** A malicious dependency can be used by several workspace projects at once — each is an

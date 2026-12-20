@@ -61,23 +61,18 @@ function formatPath(finding: MaliciousFinding): string {
     : "—";
 }
 
-/** Best-effort publisher info (see PackageMetadata) — "unknown" rather than blank when a lookup
- * never happened (offline) or came back empty, so it reads the same as every other "we don't
- * have this" cell in the report instead of looking like a rendering bug. */
-function formatAuthor(finding: MaliciousFinding): string {
-  return finding.packageMetadata?.author ?? "unknown";
-}
-
-function formatContact(finding: MaliciousFinding): string {
-  return finding.packageMetadata?.contact ?? "unknown";
-}
-
 /** Every cell value can come from untrusted data (advisory text, a malicious package's own
  * manifest, override config). Backslash-escape the characters that would end the cell or start
  * a link, image, HTML tag or emphasis, and flatten newlines, so a value always renders as
  * literal text in its own cell. */
 function escapeMarkdownCell(value: string): string {
   return value.replace(/[\\`*_[\]<>|!]/g, "\\$&").replace(/\r?\n/g, " ");
+}
+
+/** Same rule as renderLink: only an https: URL becomes a link. */
+function markdownLink(url: string, text: string): string {
+  const label = escapeMarkdownCell(text);
+  return isHttpsUrl(url) ? `[${label}](${url})` : label;
 }
 
 /** Cells must already be escaped — the advisory cell is the only one that is a link. */
@@ -96,8 +91,8 @@ function findingsTableLines(findings: MaliciousFinding[]): string[] {
     return ["No known-malicious packages found.", ""];
   }
   const lines = [
-    "| Dependency | Version | Type | Path | License | Package Manager | Workspace | Advisory | Reason | Author | Package Repository | Contact |",
-    "|---|---|---|---|---|---|---|---|---|---|---|---|",
+    "| Dependency | Version | Type | Path | Workspace | Advisory | Reason |",
+    "|---|---|---|---|---|---|---|",
   ];
   for (const finding of findings) {
     lines.push(
@@ -107,17 +102,10 @@ function findingsTableLines(findings: MaliciousFinding[]): string[] {
           finding.version,
           formatDependencyType(finding),
           formatPath(finding),
-          finding.license ?? "unknown",
-          finding.packageManager,
           finding.workspace,
         ].map(escapeMarkdownCell),
-        `[${escapeMarkdownCell(finding.advisoryId)}](${finding.advisoryUrl})`,
-        ...[
-          finding.reason,
-          formatAuthor(finding),
-          finding.packageMetadata?.repositoryUrl ?? "unknown",
-          formatContact(finding),
-        ].map(escapeMarkdownCell),
+        markdownLink(finding.advisoryUrl, finding.advisoryId),
+        escapeMarkdownCell(finding.reason),
       ]),
     );
   }
@@ -130,8 +118,8 @@ function suppressedTableLines(suppressed: ScanReport["suppressed"]): string[] {
     return ["No suppressed findings.", ""];
   }
   const lines = [
-    "| Dependency | Version | Override Reason | Expires | Author | Package Repository | Contact |",
-    "|---|---|---|---|---|---|---|",
+    "| Dependency | Version | Override Reason | Expires |",
+    "|---|---|---|---|",
   ];
   for (const { finding, override } of suppressed) {
     lines.push(
@@ -141,9 +129,6 @@ function suppressedTableLines(suppressed: ScanReport["suppressed"]): string[] {
           finding.version,
           override.reason,
           override.expiresAt ?? "never",
-          formatAuthor(finding),
-          finding.packageMetadata?.repositoryUrl ?? "unknown",
-          formatContact(finding),
         ].map(escapeMarkdownCell),
       ),
     );
@@ -231,14 +216,9 @@ function renderFindingsTable(findings: MaliciousFinding[]): string {
         <td>${escapeHtml(finding.version)}</td>
         <td>${escapeHtml(formatDependencyType(finding))}</td>
         <td>${escapeHtml(formatPath(finding))}</td>
-        <td>${escapeHtml(finding.license ?? "unknown")}</td>
-        <td>${escapeHtml(finding.packageManager)}</td>
         <td>${escapeHtml(finding.workspace)}</td>
         <td>${renderLink(finding.advisoryUrl, finding.advisoryId)}</td>
         <td>${escapeHtml(finding.reason)}</td>
-        <td>${escapeHtml(formatAuthor(finding))}</td>
-        <td>${renderRepositoryCell(finding)}</td>
-        <td>${escapeHtml(formatContact(finding))}</td>
       </tr>`,
     )
     .join("");
@@ -246,9 +226,8 @@ function renderFindingsTable(findings: MaliciousFinding[]): string {
     <table>
       <thead>
         <tr>
-          <th>Dependency</th><th>Version</th><th>Type</th><th>Path</th><th>License</th>
-          <th>Package Manager</th><th>Workspace</th><th>Advisory</th><th>Reason</th>
-          <th>Author</th><th>Package Repository</th><th>Contact</th>
+          <th>Dependency</th><th>Version</th><th>Type</th><th>Path</th>
+          <th>Workspace</th><th>Advisory</th><th>Reason</th>
         </tr>
       </thead>
       <tbody>${rows}</tbody>
@@ -263,18 +242,13 @@ function isHttpsUrl(value: string): boolean {
   }
 }
 
-/** Escaping alone doesn't make an href safe — a "javascript:" URL survives it. URLs can come from
- * a malicious package's own manifest, so only https: ever becomes a link; anything else renders
- * as plain text. */
+/** Escaping alone doesn't make an href safe — a "javascript:" URL survives it. Every URL in a
+ * report is treated as untrusted, so only https: ever becomes a link; anything else renders as
+ * plain text. */
 function renderLink(url: string, text: string): string {
   return isHttpsUrl(url)
     ? `<a href="${escapeHtml(url)}">${escapeHtml(text)}</a>`
     : escapeHtml(text);
-}
-
-function renderRepositoryCell(finding: MaliciousFinding): string {
-  const url = finding.packageMetadata?.repositoryUrl;
-  return url ? renderLink(url, url) : "unknown";
 }
 
 function renderSuppressedTable(suppressed: ScanReport["suppressed"]): string {
@@ -289,15 +263,12 @@ function renderSuppressedTable(suppressed: ScanReport["suppressed"]): string {
         <td>${escapeHtml(finding.version)}</td>
         <td>${escapeHtml(override.reason)}</td>
         <td>${escapeHtml(override.expiresAt ?? "never")}</td>
-        <td>${escapeHtml(formatAuthor(finding))}</td>
-        <td>${renderRepositoryCell(finding)}</td>
-        <td>${escapeHtml(formatContact(finding))}</td>
       </tr>`,
     )
     .join("");
   return `
     <table>
-      <thead><tr><th>Dependency</th><th>Version</th><th>Override Reason</th><th>Expires</th><th>Author</th><th>Package Repository</th><th>Contact</th></tr></thead>
+      <thead><tr><th>Dependency</th><th>Version</th><th>Override Reason</th><th>Expires</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>`;
 }

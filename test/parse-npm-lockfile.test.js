@@ -19,9 +19,9 @@ const LOCKFILE_V3 = JSON.stringify({
       version: "1.0.0",
       dependencies: { b: "^1.0.0", c: "^2.0.0" },
     },
-    "node_modules/a/node_modules/c": { version: "2.0.0", license: "MIT" },
+    "node_modules/a/node_modules/c": { version: "2.0.0" },
     "node_modules/b": { version: "1.0.0", dependencies: { c: "^1.0.0" } },
-    "node_modules/c": { version: "1.0.0", license: "ISC" },
+    "node_modules/c": { version: "1.0.0" },
     "node_modules/d": { version: "1.0.0" },
   },
 });
@@ -32,7 +32,6 @@ test("direct dependency: depth undefined, single-element path", () => {
     dependencyType: "direct",
     depth: undefined,
     path: ["a"],
-    license: undefined,
   });
 });
 
@@ -47,7 +46,6 @@ test("transitive dep nested directly under its requirer: depth 2", () => {
     dependencyType: "transitive",
     depth: 2,
     path: ["a", "c"],
-    license: "MIT",
   });
 });
 
@@ -57,7 +55,6 @@ test("transitive dep hoisted to top-level node_modules still reports its logical
     dependencyType: "transitive",
     depth: 3,
     path: ["a", "b", "c"],
-    license: "ISC",
   });
 });
 

@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { applyOverrides } from "./apply-overrides.js";
 import { discoverWorkspaceProjects } from "./discover-workspaces.js";
-import { fetchPackageMetadata } from "./package-metadata.js";
 import { parseNpmLockfileGraph } from "./parse-npm-lockfile.js";
 import { parsePnpmLockfileGraph } from "./parse-pnpm-lockfile.js";
 import { parseYarnLockfileGraph } from "./parse-yarn-lockfile.js";
@@ -17,7 +16,6 @@ import type {
   ScannedLockfile,
   ScannerConfig,
   ScanReport,
-  SuppressedFinding,
 } from "./types.js";
 
 const LOCKFILE_PACKAGE_MANAGERS: Record<string, PackageManager> = {
@@ -96,41 +94,6 @@ function resolveProjectVersions(
   return versions;
 }
 
-/** One metadata lookup per distinct dependency@version referenced by any finding or suppression
- * (a package shared across workspace projects is only fetched once), attached to every finding
- * that shares that key. Skipped entirely in offline mode — this is a network call to the public
- * npm registry, separate from the OSV database refresh, and --offline means no network calls,
- * full stop. */
-async function enrichWithPackageMetadata(
-  active: readonly MaliciousFinding[],
-  suppressed: readonly SuppressedFinding[],
-): Promise<void> {
-  const findingsByKey = new Map<string, MaliciousFinding[]>();
-  for (const finding of [...active, ...suppressed.map((s) => s.finding)]) {
-    const key = `${finding.dependency}@${finding.version}`;
-    const group = findingsByKey.get(key);
-    if (group) {
-      group.push(finding);
-    } else {
-      findingsByKey.set(key, [finding]);
-    }
-  }
-
-  await Promise.all(
-    [...findingsByKey.values()].map(async (group) => {
-      const metadata = await fetchPackageMetadata(
-        group[0].dependency,
-        group[0].version,
-      );
-      if (metadata) {
-        for (const finding of group) {
-          finding.packageMetadata = metadata;
-        }
-      }
-    }),
-  );
-}
-
 function toCoverage(
   rootDir: string,
   lockfiles: readonly ScannedLockfile[],
@@ -145,7 +108,7 @@ function toCoverage(
 }
 
 /** One osv-scanner pass over the whole rootDir, then per-lockfile graph enrichment
- * (direct/transitive/depth/path/license), then override filtering. Graphs are built once per
+ * (direct/transitive/depth/path), then override filtering. Graphs are built once per
  * lockfile and reused across all matches found in it. */
 export async function runScan(options: RunScanOptions): Promise<ScanReport> {
   const { matches, lockfiles } = runOsvScan({
@@ -197,10 +160,6 @@ export async function runScan(options: RunScanOptions): Promise<ScanReport> {
     findings,
     options.config.overrides,
   );
-
-  if (!options.config.offline) {
-    await enrichWithPackageMetadata(active, suppressed);
-  }
 
   const referencedWorkspaces = [
     ...active.map((f) => f.workspace),
@@ -278,7 +237,6 @@ function buildFinding(
     dependencyType: graphEntry?.dependencyType ?? "unknown",
     depth: graphEntry?.depth,
     path: graphEntry?.path,
-    license: graphEntry?.license,
     packageManager,
     workspace,
   };

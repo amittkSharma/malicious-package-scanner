@@ -30,7 +30,6 @@ export type LockfileAdapter = {
     | {
         name: string;
         version: string;
-        license?: string;
         dependencies: DependencySpec[];
       }
     | undefined;
@@ -75,7 +74,6 @@ export function buildDependencyGraph(
         dependencyType,
         depth: dependencyType === "transitive" ? entry.depth : undefined,
         path: entry.path,
-        license: node.license,
       });
     }
 

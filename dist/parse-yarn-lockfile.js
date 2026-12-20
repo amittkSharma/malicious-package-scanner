@@ -21,8 +21,7 @@ function parseDependencyLine(line) {
 }
 /** yarn.lock (classic v1) is a flat map of "name@range" descriptor -> resolved version + its own
  * declared dependencies (also as name@range pairs). Unlike npm there's no node_modules layout to
- * read depth from — resolution is just "look up this exact descriptor" — and no license field
- * ever appears in this format, so license stays undefined for yarn-sourced findings. */
+ * read depth from — resolution is just "look up this exact descriptor". */
 function parseYarnLock(content) {
     const entries = new Map();
     const lines = content.split("\n");
@@ -93,7 +92,6 @@ export function parseYarnLockfileGraph(yarnLockContent, projects) {
                 return {
                     name: entry.name,
                     version: entry.version,
-                    license: undefined,
                     dependencies: entry.dependencies,
                 };
             },

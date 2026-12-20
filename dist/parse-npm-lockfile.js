@@ -60,7 +60,6 @@ export function parseNpmLockfileGraph(lockfileJson) {
                 return {
                     name,
                     version: pkg.version ?? "",
-                    license: pkg.license,
                     dependencies,
                 };
             },

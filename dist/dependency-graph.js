@@ -42,7 +42,6 @@ export function buildDependencyGraph(adapter) {
                 dependencyType,
                 depth: dependencyType === "transitive" ? entry.depth : undefined,
                 path: entry.path,
-                license: node.license,
             });
         }
         for (const dep of node.dependencies) {

@@ -78,7 +78,6 @@ export function parsePnpmLockfileGraph(
         return {
           name,
           version: plainVersion,
-          license: undefined,
           dependencies,
         };
       },

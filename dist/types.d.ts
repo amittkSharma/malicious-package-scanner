@@ -10,9 +10,6 @@ export type MaliciousFinding = {
     advisoryUrl: string;
     dependency: string;
     version: string;
-    /** From the flagged package's own package.json "license" field, if resolvable. Informational
-     * only — this rule does not evaluate license policy, that's a separate concern. */
-    license?: string;
     /** "unknown" when no lockfile graph resolved this package (e.g. a lockfile type with no graph
      * parser), rather than guessing and pointing triage at the wrong place. */
     dependencyType: "direct" | "transitive" | "unknown";
@@ -25,18 +22,6 @@ export type MaliciousFinding = {
     packageManager: PackageManager | "unknown";
     /** Path (relative to repo root) of the workspace/project this was found in. */
     workspace: string;
-    /** Best-effort publisher info pulled from the npm registry, kept as its own nested object
-     * (rather than flattened onto the finding) since it's a distinct kind of fact — who published
-     * this, not what it did. Undefined whenever the lookup wasn't possible (offline, private
-     * registry, 404) rather than a scan failure. */
-    packageMetadata?: PackageMetadata;
-};
-/** Publisher-identifying info for a flagged package, as declared in its own npm registry
- * manifest — useful for whoever needs to report the package upstream. */
-export type PackageMetadata = {
-    author?: string;
-    repositoryUrl?: string;
-    contact?: string;
 };
 /** A finding that matched an advisory but was suppressed by a config override. Kept distinct
  * from MaliciousFinding (rather than a "suppressed: boolean" field on it) so reporters can't
@@ -84,7 +69,7 @@ export type MaliciousPackageOverride = {
     expiresAt?: string;
 };
 /** What the OSV integration produces: a MAL- match with no graph info yet. The lockfile graph
- * walker (npm/yarn/pnpm-specific) fills in dependencyType/depth/path/license afterwards — osv-
+ * walker (npm/yarn/pnpm-specific) fills in dependencyType/depth/path afterwards — osv-
  * scanner's own output has no notion of "direct vs transitive" for these ecosystems. */
 export type RawMaliciousMatch = {
     advisoryId: string;
@@ -105,7 +90,6 @@ export type DependencyGraphEntry = {
     depth?: number;
     /** Full chain of package names from the direct dependency down to this one, inclusive. */
     path: string[];
-    license?: string;
 };
 /** Keyed by `${name}@${version}` — the same package name can appear multiple times in a tree at
  * different versions (dependency conflicts), each with its own depth/path, so name alone can't

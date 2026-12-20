@@ -43,7 +43,6 @@ test("direct dependency resolved from package.json, not just the lockfile", () =
     dependencyType: "direct",
     depth: undefined,
     path: ["brace-expansion"],
-    license: undefined,
   });
 });
 
@@ -58,7 +57,6 @@ test("transitive-only dependency reports depth 2 with full path", () => {
     dependencyType: "transitive",
     depth: 2,
     path: ["brace-expansion", "balanced-match"],
-    license: undefined,
   });
 });
 

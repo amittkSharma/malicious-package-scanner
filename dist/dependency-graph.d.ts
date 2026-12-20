@@ -24,7 +24,6 @@ export type LockfileAdapter = {
     getNode(key: string): {
         name: string;
         version: string;
-        license?: string;
         dependencies: DependencySpec[];
     } | undefined;
 };

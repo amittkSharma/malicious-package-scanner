@@ -55,7 +55,6 @@ test('direct dependency resolved from importers["."], version already exact (no 
     dependencyType: "direct",
     depth: undefined,
     path: ["minimatch"],
-    license: undefined,
   });
 });
 
@@ -69,7 +68,6 @@ test("transitive chain depth/path walked through snapshots", () => {
     dependencyType: "transitive",
     depth: 3,
     path: ["minimatch", "brace-expansion", "balanced-match"],
-    license: undefined,
   });
 });
 
@@ -102,6 +100,5 @@ test("peer-suffixed snapshot key: full suffix kept as graph key, version reporte
     dependencyType: "transitive",
     depth: 2,
     path: ["plugin-with-peer", "host-lib"],
-    license: undefined,
   });
 });

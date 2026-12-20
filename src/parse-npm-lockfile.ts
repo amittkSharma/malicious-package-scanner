@@ -4,7 +4,6 @@ import type { DependencyGraph } from "./types.js";
 type NpmPackageEntry = {
   name?: string;
   version?: string;
-  license?: string;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
@@ -91,7 +90,6 @@ export function parseNpmLockfileGraph(
         return {
           name,
           version: pkg.version ?? "",
-          license: pkg.license,
           dependencies,
         };
       },

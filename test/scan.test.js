@@ -21,7 +21,7 @@ const MATCH = {
   lockfilePath: "/repo/packages/api/package-lock.json",
 };
 
-test("toFindings: graph hit fills in dependencyType/depth/path/license and derives workspace", () => {
+test("toFindings: graph hit fills in dependencyType/depth/path and derives workspace", () => {
   const projectGraphs = new Map([
     [
       ".",
@@ -32,7 +32,6 @@ test("toFindings: graph hit fills in dependencyType/depth/path/license and deriv
             dependencyType: "transitive",
             depth: 2,
             path: ["a", "unsafe-malicious-package"],
-            license: "MIT",
           },
         ],
       ]),
@@ -44,7 +43,6 @@ test("toFindings: graph hit fills in dependencyType/depth/path/license and deriv
   assert.equal(finding.dependencyType, "transitive");
   assert.equal(finding.depth, 2);
   assert.deepEqual(finding.path, ["a", "unsafe-malicious-package"]);
-  assert.equal(finding.license, "MIT");
   assert.equal(finding.workspace, "packages/api");
   assert.equal(finding.packageManager, "npm");
 });
@@ -67,7 +65,6 @@ test('toFindings: graph miss reports dependencyType "unknown" rather than guessi
   assert.equal(finding.dependencyType, "unknown");
   assert.equal(finding.depth, undefined);
   assert.equal(finding.path, undefined);
-  assert.equal(finding.license, undefined);
 });
 
 test("toFindings: dependency shared by two workspace projects fans out into one finding per project", () => {
@@ -75,7 +72,6 @@ test("toFindings: dependency shared by two workspace projects fans out into one 
     dependencyType: "direct",
     depth: undefined,
     path: ["unsafe-malicious-package"],
-    license: undefined,
   };
   const projectGraphs = new Map([
     [
