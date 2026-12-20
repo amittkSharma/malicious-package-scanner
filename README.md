@@ -15,7 +15,7 @@ Supply-chain attacks on open-source packages are common now. A dependency you tr
 
 ## Getting started
 
-No separate install step needed for the scanner engine — it comes with everything required to talk to OSV.dev out of the box.
+You need Node.js and internet access for the first run. The scan engine ([osv-scanner](https://github.com/google/osv-scanner)) is downloaded and checked on first use; see [How the scan engine gets onto your machine](#how-the-scan-engine-gets-onto-your-machine).
 
 Run it from the root of any project that has an npm, yarn, or pnpm lockfile:
 
@@ -43,6 +43,7 @@ Version 1.0 also changes a few defaults. Check these when upgrading:
 - **The default output** is a readable text summary. Add `--format json` if a script reads the output.
 - **Advisory data** refreshes every 4 hours instead of every 24, and a scan fails if that data is more than 72 hours old.
 - **The report** no longer looks up publisher details (author, repository, contact) on the npm registry, and no longer shows licenses.
+- **Installing runs no scripts.** The scan engine is downloaded on the first scan instead, and an `osv-scanner` on your `PATH` is no longer used. To use your own copy, set `OSV_SCANNER_PATH`.
 
 ## Everyday use
 
@@ -102,7 +103,7 @@ If nothing is found, the report says so plainly (a green checkmark, not two empt
 |---|---|---|---|---|---|---|
 | evil-lib | 1.2.3 | transitive (depth 2) | some-package → evil-lib | . | [MAL-2026-1234](https://osv.dev/vulnerability/MAL-2026-1234) | Malicious code that exfiltrates environment variables |
 
-Every report also names the **repository and its version** (e.g. `Repository: my-app@1.4.0`) and the scanner version, so a report is identifiable on its own without needing to know where it came from.
+Every report also names the **repository and its version** (e.g. `Repository: my-app@1.4.0`) and the exact scanner used, for example `Scanner: osv-scanner 2.6.0 (pinned, SHA-256 verified), malicious-package-scanner 1.0.0`, so a report is identifiable on its own without needing to know where it came from.
 
 **Working in a monorepo?** No extra setup needed — the scanner automatically figures out whether you're in a single-package project or a workspace/monorepo. If it's a monorepo, the markdown and HTML reports group findings by project (each labeled with that project's own version), so you can tell at a glance which team needs to look at what. In the HTML report, each project's section is collapsible, so scanning a dozen projects doesn't mean scrolling through a dozen tables. If a malicious package is shared across several projects, each one gets called out separately.
 
@@ -115,7 +116,7 @@ The scanner's exit code tells your pipeline what happened:
 | `0` | No known-malicious packages found |
 | `1` | Known-malicious packages found |
 | `2` | Usage, config or scan error (including "nothing was scanned" and "advisory data too old") |
-| `3` | The osv-scanner binary isn't available |
+| `3` | The scan engine isn't available and couldn't be downloaded (the message says why and how to fix it) |
 
 So it plugs straight into any CI pipeline as a pass/fail check:
 
@@ -162,6 +163,29 @@ malicious-package-scanner --offline --max-db-age-hours 168
 
 Both settings can also go in the config file as `cacheTtlHours` and `maxDatabaseAgeHours`.
 
+## How the scan engine gets onto your machine
+
+Installing this package runs no install scripts. The first scan downloads the one osv-scanner release this version was tested with (about 55 MB) from its official GitHub release, plus the advisory data (about 200 MB). Both are cached, so later scans are quick.
+
+The scanner looks for osv-scanner in exactly two places, in this order:
+
+1. **`OSV_SCANNER_PATH`**, if you set it. It must be an absolute path to osv-scanner 2.6.0 or a newer 2.x release. Your own copy isn't hash-checked; the report says so.
+2. **Its own cache.** The download is checked against a SHA-256 hash built into this package, taken from osv-scanner's signed release provenance. A file that doesn't match is never installed. The cached copy is checked again before every scan; if it was changed, it's deleted and downloaded again.
+
+It never runs an `osv-scanner` found on your `PATH` or inside the project being scanned, so a planted binary can't take over a scan. If you installed osv-scanner with Homebrew or another package manager, point `OSV_SCANNER_PATH` at it.
+
+Settings for locked-down or offline environments:
+
+| Setting | What it does |
+|---|---|
+| `OSV_SCANNER_PATH=/abs/path/osv-scanner` | Use your own osv-scanner instead of downloading one |
+| `MPS_CACHE_DIR=/path` | Where the engine and advisory data are cached (default: `~/.cache/malicious-package-scanner`, or `%LOCALAPPDATA%` on Windows) |
+| `MPS_OSV_MIRROR=https://mirror.example.com/osv` | Download the engine from your own mirror of the GitHub releases (same `v<version>/<file>` layout). The hash check still applies |
+| `MPS_NO_DOWNLOAD=1` or `--no-download` | Never download the engine; exit with code `3` if it isn't already cached |
+| `HTTPS_PROXY` with `NODE_USE_ENV_PROXY=1` | Download through a proxy (Node.js 22.21+ or 24+) |
+
+`--offline` never downloads anything: neither the engine nor the advisory data. To prepare an offline machine, run one online scan with the same `MPS_CACHE_DIR`, then copy that folder across, keeping file timestamps (for example with `cp -Rp`): the advisory data's age is read from them.
+
 ## Already reviewed something and it's fine?
 
 Sometimes a flagged package is a false positive, or your team has already reviewed it and decided the risk is acceptable. You can tell the scanner to stop flagging it by adding a small config file named `malicious-package-scanner.config.json` in your project root, listing the advisory ID, your reason for accepting it, and when to look at it again. The scanner will still show that it was suppressed in the report (so nothing gets silently swept under the rug); it just won't count against your scan.
@@ -188,7 +212,7 @@ Sometimes a flagged package is a false positive, or your team has already review
 - Works with **npm**, **yarn**, and **pnpm** projects — it detects which one you're using automatically.
 - Works just as well on a single package or a full workspace/monorepo — it tells the two apart on its own, no config needed.
 - Doesn't need your project to be built or running — it only reads your lockfile.
-- Won't ever break your `npm install` — if something about your environment prevents a background setup step from completing, it just quietly falls back and tells you what to do instead.
+- Never touches your `npm install`: the package has no install scripts.
 
 ## Need help?
 

@@ -101,3 +101,60 @@ _Branch: `feat/v1-contract` · Completed: 20 December 2026_
 | `runScan` stays `async` | It no longer awaits anything since the registry lookup was removed, but stays Promise-based so the public API doesn't change if I/O returns. | n/a |
 | README | Only sections describing changed behavior were updated (migration notes, formats, report contents, exit codes, freshness, overrides, `--version`). The broader rewrite (scan before install, footprint, pinned `npx`) is separate. | E1, E7, E8, E9 (Phase 4) |
 | POSIX-only CLI and `runScan` tests | Same limit as Phase 1: the fake osv-scanner is a `/bin/sh` script. | Phase 3 + F1 |
+
+## Phase 3: Harden how the osv-scanner binary is obtained
+
+_Branch: `fix/osv-download-hardening` · Completed: 20 December 2026_
+
+**Goal:** the scan engine that runs must be exactly the one this release was tested with, or one the user explicitly chose. Nothing planted on `PATH`, in the scanned project or in the cache may run.
+
+**Decisions taken:** automatic `PATH` lookup removed; `MPS_OSV_MIRROR` added; the real-binary end-to-end test is opt-in via `MPS_E2E=1`.
+
+**Method:** test-first. Final state: **133 tests pass, 1 skipped** (the opt-in e2e test, which also passes with `MPS_E2E=1`), `biome check` clean.
+
+### Flaws fixed
+
+| ID | Severity | Flaw | Fix | Files | Tests |
+|---|---|---|---|---|---|
+| C1 | High | The checksum was fetched from the same release as the binary, so a tampered release passed. | Per-platform SHA-256 values are pinned in `src/osv-pins.ts`. No checksum is downloaded at runtime. | `src/osv-pins.ts` (new), `src/osv-binary.ts` | `downloadVerified: a hash mismatch is refused and nothing is written`, `resolveOsvScanner: a mirror serving the wrong file is refused and nothing is cached` |
+| G4 | Medium | Signature verification was optional when pins were updated. | `scripts/update-osv-pin.mjs` (maintainer-only, not shipped) requires `slsa-verifier verify-artifact` against the release's SLSA provenance for every asset, cross-checks `SHA256SUMS`, then generates `src/osv-pins.ts`. The 2.6.0 pins were produced this way. | `scripts/update-osv-pin.mjs` (new) | `osv-pins: a pinned semver version and a SHA-256 for every supported platform` |
+| C2 | High | The download ran in `postinstall`: skipped under `--ignore-scripts`/pnpm 10, and flagged by install-script scanners. | `postinstall` and `scripts/postinstall.cjs` removed. The binary is downloaded on the first scan into the per-user cache, with a one-line notice on stderr. | `package.json`, `src/osv-binary.ts`, `src/scan.ts` | `package: no install-time scripts…`, `resolveOsvScanner: first run downloads and verifies the pinned build, later runs reuse it` |
+| C3 | Medium | The cached binary was trusted forever (existence check only). | The cached copy is re-hashed before every scan. On mismatch it is deleted and downloaded again, or the scan exits 3 if downloading isn't allowed. | `src/osv-binary.ts` | `resolveOsvScanner: a tampered cached binary is deleted and downloaded again`, `…is never run, even when downloads are off` |
+| C6 | Medium | The binary was written in place, so a partial write looked installed. | Written to a temp file in the same directory (mode `0o755`) only after the hash matched, then renamed into place. The temp file is always cleaned up. A broken file left by anything else fails C3's check. | `src/osv-binary.ts` | `downloadVerified: installs the file only after its SHA-256 matches`, `…an HTTP error is reported and nothing is written` |
+| C4 | Low | Cache path hard-coded to `~/.cache` and duplicated in two files. | One `cacheRoot()`: `MPS_CACHE_DIR`, else `%LOCALAPPDATA%` on Windows, else `XDG_CACHE_HOME`, else `~/.cache`. The binary and the advisory database both live under it. | `src/osv-cache.ts`, `src/osv-binary.ts` | `cacheRoot: MPS_CACHE_DIR wins over the platform default`, `cacheRoot: follows the platform convention` |
+| C5 / G7 | Medium | Downloads ignored corporate proxies. | Documented `HTTPS_PROXY` with `NODE_USE_ENV_PROXY=1` (Node 22.21+ / 24+), confirmed to activate Node's proxy agent. Added `MPS_OSV_MIRROR` for networks that can't reach GitHub; it must be `https://` (plain `http://` only on loopback) and the pinned hash still applies. | `src/osv-binary.ts`, `src/cli.ts`, README | `resolveOsvScanner: MPS_OSV_MIRROR "…" is rejected as a config error`, `cli: --help lists the environment variables` |
+| B4 / B6 / G2 | High | `osv-scanner` was run by bare name, so any copy on `PATH` (or the current directory on Windows) ran unverified. | No `PATH` lookup. The binary is always run by absolute path: either the verified cache copy or `OSV_SCANNER_PATH`, which must be absolute and exist. | `src/osv-binary.ts`, `src/run-osv-scan.ts` | `resolveOsvScanner: an osv-scanner on PATH or in the current directory is never used`, `…OSV_SCANNER_PATH must be absolute`, `…must exist` |
+| D6 / G3 | Medium | No guard on osv-scanner's major version or output shape. | `OSV_SCANNER_PATH` must report a version of at least the pinned one and the same major (2.6.0 ≤ v < 3). Output that isn't JSON or lacks a `results` list is an error instead of "0 findings". | `src/osv-binary.ts`, `src/parse-osv-output.ts` | `resolveOsvScanner: OSV_SCANNER_PATH with osv-scanner <2.5.9, 1.9.0, 3.0.0> is rejected`, `…<2.6.0, 2.7.1> is used and reported as such`, `output that isn't JSON is rejected`, `output without a results list is rejected instead of read as a clean scan` |
+| D5 | Medium | osv-scanner errors were classified by matching stderr text. | Classified by exit code: 0 and 1 carry a report, 128 means no lockfile with packages, anything else is reported with its exit code and stderr. | `src/run-osv-scan.ts` | `osv-scanner exit 128 (no packages found) gives a clear message, decided by exit code`, `any other osv-scanner failure reports its exit code` |
+| G6 | Medium | A missing scanner had no distinct exit code. | Every "scanner unavailable" path throws `ScannerUnavailableError` (exit 3) with the reason and three ways to fix it (allow the download or set `MPS_OSV_MIRROR`, set `OSV_SCANNER_PATH`, set `MPS_CACHE_DIR`). Added `--no-download` / `MPS_NO_DOWNLOAD=1`; `--offline` also never downloads. | `src/osv-binary.ts`, `src/scan.ts`, `src/cli.ts` | `cli: exit code 3 when no osv-scanner is available and <--offline / --no-download> never downloads`, `resolveOsvScanner: no binary and … → ScannerUnavailableError listing the options` |
+| A4 (rest) | High | Reports didn't say which osv-scanner ran. | Every report records `osvScanner {version, source}` and prints e.g. "Scanner: osv-scanner 2.6.0 (pinned, SHA-256 verified), malicious-package-scanner 1.0.0", or "(from OSV_SCANNER_PATH, not hash-verified)". The binary's path is deliberately left out so reports don't leak local paths. | `src/types.ts`, `src/scan.ts`, `src/reporters.ts` | `every format says which osv-scanner ran and how it was verified`, `cli: reports which osv-scanner ran and how it was verified` |
+| F11 | Low | `files` shipped `scripts/`. | `files` is `dist`, `README.md`, `LICENSE`. | `package.json` | `package: ships only the build output, README and LICENSE` |
+
+### Verified against the real osv-scanner v2.6.0
+
+| Check | Result |
+|---|---|
+| Opt-in e2e (`MPS_E2E=1`): empty cache, real download, malware fixture | Downloaded, hash matched, advisory data fetched, `MAL-2026-6486` reported as direct, exit 1 (about 18 s) |
+| One byte of the cached binary changed, then `--offline` | Exit 3, "failed SHA-256 verification and was deleted"; file removed. The next online scan downloaded a copy matching the pin. |
+| Planted `osv-scanner` script on `PATH` and inside the scanned project | Never ran; the scan reported the engine wasn't cached |
+| Relative `OSV_SCANNER_PATH` | Rejected with a message asking for an absolute path |
+| `npm pack`, then `npm install --ignore-scripts` of the tarball in a new project with an empty `MPS_CACHE_DIR` | Only `dist/`, README, LICENSE and `package.json` shipped. First scan downloaded and verified the engine and found the malware, exit 1. |
+
+### Tooling added
+
+| Item | Purpose |
+|---|---|
+| `scripts/update-osv-pin.mjs` | Regenerates `src/osv-pins.ts` for a new osv-scanner version; refuses any asset whose provenance doesn't verify. Needs `slsa-verifier` installed. |
+| `test/osv-binary.test.js` | Resolver and download tests against a local HTTP server and a fake pin, so no test touches GitHub. |
+| `test/package.test.js` | Guards the published contents and the absence of install scripts. |
+| `test/e2e.test.js` | Real download and scan, opt-in with `MPS_E2E=1` (network, about 250 MB). |
+
+### Notes and deliberate limits
+
+| Item | Detail | Where it gets addressed |
+|---|---|---|
+| Windows test coverage | The plan to wrap the fake scanner in a `.cmd` file doesn't work: Node refuses to spawn `.cmd`/`.bat` without a shell (CVE-2024-27980 fix). Fake-scanner tests are skipped on Windows; the resolver and download tests are platform-independent, and the real binary is covered by the e2e test on a Windows CI runner. | F1 (Phase 4 CI matrix with `MPS_E2E=1`) |
+| Old cache location | Earlier versions put the binary at `~/.cache/malicious-package-scanner/bin/osv-scanner`. It is no longer used and can be deleted. The pinned copy now lives in `osv-scanner-v<version>/`. | Release notes for 1.0.0 |
+| Download size | The engine is about 55 MB per platform (not the 30 MB estimated in the plan) plus about 200 MB of advisory data. | README |
+| `engines` | `NODE_USE_ENV_PROXY` needs Node 22.21+ / 24+; `engines` still says `>=20`. | Phase 4 engines bump |
+| Maintainer machine | `slsa-verifier` was installed with Homebrew to generate the pins. | n/a |
